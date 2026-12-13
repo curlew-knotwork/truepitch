@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/truepitch-core",
+    "crates/truepitch-wasm",
+]
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unreachable = "deny"
