@@ -1,13 +1,15 @@
-[workspace]
-resolver = "2"
-members = [
-    "crates/truepitch-core",
-    "crates/truepitch-wasm",
-]
-
 [workspace.lints.clippy]
+# Explicit & implicit panic prevention
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
 todo = "deny"
+unimplemented = "deny"
 unreachable = "deny"
+indexing_slicing = "deny"
+
+# Production hygiene & numeric safety
+dbg_macro = "deny"
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+float_cmp = "warn"
