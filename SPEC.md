@@ -53,7 +53,7 @@ $$\Delta c = 1200 \cdot \log_2\left(\frac{f_{\text{meas}}}{f_{\text{target}}}\ri
 
 ### 2.5 Spectral Peak & Fundamental ($f_0$) Estimation
 1. **Window & FFT:** Apply a symmetric Hann window to the `frame_size` input samples and compute the real-to-complex FFT magnitude spectrum (`bin_hz = sample_rate_hz / frame_size`).
-2. **Coarse $f_0$ Seed (HPS):** Compute the Harmonic Product Spectrum over downsampled factors $r \in \{1, 2, 3, 4\}$ within `[min_freq_hz, max_freq_hz]`. Select the bin maximizing the product, then refine with 3-point parabolic interpolation on log-magnitudes.
+2. **Coarse $f_0$ Seed (HPS):** Compute the Harmonic Product Spectrum over downsampled factors $r \in \{1, 2, 3, 4\}$ within `[min_freq_hz, max_freq_hz]`. Select the bin maximizing the product, then refine with 3-point parabolic interpolation on log-magnitudes to obtain $f_{0,\text{seed}}$.
 3. **Partial Tracking ($n = 1 \dots N$):** For each partial $n$ (while $n \cdot f_{0,\text{seed}} < \text{Nyquist}$ and $n \le \text{max\_partials}$), search within $\pm 3\%$ (or at least $\pm 2$ FFT bins) of $n \cdot f_{0,\text{seed}}$ for the strongest local spectral peak above `noise_floor_db`, and refine its frequency via 3-point parabolic interpolation.
 
 ---
