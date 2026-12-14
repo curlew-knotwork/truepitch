@@ -3,21 +3,22 @@
 use std::error::Error;
 use std::fmt;
 
-pub const DEFAULT_SAMPLE_RATE_HZ: f64 = 48_000.0;
-pub const DEFAULT_FRAME_SIZE: usize = 4_096;
-pub const DEFAULT_MIN_FREQ_HZ: f64 = 50.0;
-pub const DEFAULT_MAX_FREQ_HZ: f64 = 2_000.0;
-pub const DEFAULT_MAX_PARTIALS: usize = 8;
-pub const DEFAULT_NOISE_FLOOR_DB: f64 = -60.0;
+const DEFAULT_SAMPLE_RATE_HZ: f64 = 48_000.0;
+const DEFAULT_FRAME_SIZE: usize = 4_096;
+const DEFAULT_MIN_FREQ_HZ: f64 = 50.0;
+const DEFAULT_MAX_FREQ_HZ: f64 = 2_000.0;
+const DEFAULT_MAX_PARTIALS: usize = 8;
+const DEFAULT_NOISE_FLOOR_DB: f64 = -60.0;
 
-pub const MIN_SAMPLE_RATE_HZ: f64 = 8_000.0;
-pub const MAX_SAMPLE_RATE_HZ: f64 = 192_000.0;
-pub const MIN_FRAME_SIZE: usize = 256;
-pub const MAX_FRAME_SIZE: usize = 16_384;
-pub const MIN_PARTIALS: usize = 3;
-pub const MAX_PARTIALS: usize = 16;
+const MIN_SAMPLE_RATE_HZ: f64 = 8_000.0;
+const MAX_SAMPLE_RATE_HZ: f64 = 192_000.0;
+const MIN_FRAME_SIZE: usize = 256;
+const MAX_FRAME_SIZE: usize = 16_384;
+const MIN_PARTIALS: usize = 3;
+const MAX_PARTIALS: usize = 16;
 
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum TruePitchError {
     InvalidConfig(&'static str),
     NonFiniteInput,
@@ -85,26 +86,6 @@ impl Default for AnalyzerConfig {
 }
 
 impl AnalyzerConfig {
-    pub fn new(
-        sample_rate_hz: f64,
-        frame_size: usize,
-        min_freq_hz: f64,
-        max_freq_hz: f64,
-        max_partials: usize,
-        noise_floor_db: f64,
-    ) -> Result<Self, TruePitchError> {
-        let cfg = Self {
-            sample_rate_hz,
-            frame_size,
-            min_freq_hz,
-            max_freq_hz,
-            max_partials,
-            noise_floor_db,
-        };
-        cfg.validate()?;
-        Ok(cfg)
-    }
-
     pub fn validate(&self) -> Result<(), TruePitchError> {
         if !self.sample_rate_hz.is_finite()
             || self.sample_rate_hz < MIN_SAMPLE_RATE_HZ
@@ -176,30 +157,34 @@ mod tests {
 
     #[test]
     fn boundary_configs_are_valid() -> Result<(), &'static str> {
-        let lower = AnalyzerConfig::new(
-            MIN_SAMPLE_RATE_HZ,
-            MIN_FRAME_SIZE,
-            1.0,
-            MIN_SAMPLE_RATE_HZ * 0.5 - 0.01,
-            MIN_PARTIALS,
-            -0.01,
-        )
-        .map_err(|_| "expected lower boundary config to pass")?;
+        let lower = AnalyzerConfig {
+            sample_rate_hz: MIN_SAMPLE_RATE_HZ,
+            frame_size: MIN_FRAME_SIZE,
+            min_freq_hz: 1.0,
+            max_freq_hz: MIN_SAMPLE_RATE_HZ * 0.5 - 0.01,
+            max_partials: MIN_PARTIALS,
+            noise_floor_db: -0.01,
+        };
+        lower
+            .validate()
+            .map_err(|_| "expected lower boundary config to pass")?;
         if lower.frame_size != MIN_FRAME_SIZE {
             return Err("unexpected lower frame_size");
         }
 
-        let upper = AnalyzerConfig::new(
-            MAX_SAMPLE_RATE_HZ,
-            MAX_FRAME_SIZE,
-            20.0,
-            MAX_SAMPLE_RATE_HZ * 0.5 - 0.01,
-            MAX_PARTIALS,
-            -140.0,
-        )
-        .map_err(|_| "expected upper boundary config to pass")?;
-        if upper.frame_size != MAX_FRAME_SIZE {
-            return Err("unexpected upper frame_size");
+        let upper = AnalyzerConfig {
+            sample_rate_hz: MAX_SAMPLE_RATE_HZ,
+            frame_size: MAX_FRAME_SIZE,
+            min_freq_hz: 20.0,
+            max_freq_hz: MAX_SAMPLE_RATE_HZ * 0.5 - 0.01,
+            max_partials: MAX_PARTIALS,
+            noise_floor_db: -140.0,
+        };
+        upper
+            .validate()
+            .map_err(|_| "expected upper boundary config to pass")?;
+        if (upper.sample_rate_hz - MAX_SAMPLE_RATE_HZ).abs() > 1e-9 {
+            return Err("unexpected upper sample_rate_hz");
         }
 
         Ok(())
