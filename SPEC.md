@@ -119,3 +119,21 @@ pub enum TruePitchError {
     UnphysicalInharmonicity { slope: f64, intercept: f64 },
     ScalaParseError { line: usize, reason: &'static str },
 }
+
+
+## Locked Specifications
+
+### TP-01: Workspace & Governance Baseline
+* **Crate Topology:** Cargo workspace containing `truepitch-core` and `truepitch-wasm`.
+* **Safety & Lint Gates:** `#![forbid(unsafe_code)]` across library code; workspace Clippy lints denying panics, `unwrap`, `expect`, indexing/slicing hazards, and numeric cast/precision footguns.
+* **Verification Gate:** Every ticket must pass `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo check -p truepitch-wasm --target wasm32-unknown-unknown`.
+
+### TP-02: Configuration & Error Contract (`AnalyzerConfig`, `TruePitchError`)
+* **`AnalyzerConfig`:** Plain `Copy` struct with `pub` fields (`sample_rate_hz`, `frame_size`, `min_freq_hz`, `max_freq_hz`, `max_partials`, `noise_floor_db`) and `Default`.
+* **Validation Scope (`validate(&self)`):** Enforces hard mathematical and physical domain bounds only—rejecting non-finite values, `sample_rate_hz` outside `[8000.0, 192000.0]`, `frame_size` not a power of two in `[256, 16384]`, `min_freq_hz <= 0.0`, `max_freq_hz <= min_freq_hz` or `>= 0.5 * sample_rate_hz`, `max_partials` outside `[3, 16]`, and `noise_floor_db >= 0.0`. Sub-bin and near-Nyquist DSP heuristics are deferred to signal-processing stages rather than config validation.
+* **`TruePitchError`:** `#[non_exhaustive]` error enum implementing `std::fmt::Display` and `std::error::Error` with zero external error-macro dependencies.
+
+### TP-03: Scala Scale Parsing & Pitch Evaluation (`ScalaScale`, `ScaleMatch`)
+* **Cold vs. Hot Allocation Split:** `.scl` parsing allocates `Vec<f64>` ratios on the cold path; `ScalaScale::evaluate(&self, freq_hz, root_hz)` performs zero heap allocations on the hot path.
+* **`.scl` Grammar & Invariants:** Skips blank lines and `!` comment lines; reads trimmed description, declared note count `N >= 1`, and exact `N` pitch entries (rejecting missing, extra, or non-ascending entries). Supports cents tokens (containing `.`, converted via `2^(cents/1200)`), fractional ratios (`num/den`), and bare integer ratios (`n` -> `n/1`), enforcing strictly ascending ratios above `1.0`.
+* **Cents-Space Period Folding:** `evaluate` validates positive finite `freq_hz` and `root_hz`, folds `log2` pitch distance in cents across the scale's period (`period_ratio`), snaps to the nearest scale degree (including octave wrap to degree `0`), and returns `ScaleMatch { degree, target_hz, cents_offset }`.
