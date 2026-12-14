@@ -147,10 +147,10 @@ cargo check -p truepitch-wasm --target wasm32-unknown-unknown
 ## Locked Specifications
 
 ### TP-04 — Frame Partial Extraction & Log-Magnitude HPS Seeding
-- **Signal & Windowing:** Accepts caller-owned PCM sample slices (`&[f64]`) matching `AnalyzerConfig::frame_size` and `sample_rate_hz`, applying a pre-allocated Hann window and forward FFT (`rustfft`) with zero heap allocations on the analysis path.
-- **Seed Estimation (`f0_seed_hz`):** Estimates an initial fundamental frequency seed via log-magnitude Harmonic Product Spectrum (HPS) across harmonics `1..=H` (`H = min(max_partials, max_harmonics)`) within `[min_freq_hz, max_freq_hz]`, with three-point parabolic peak interpolation around the winning bin.
-- **Partial Extraction (`PartialPeak`):** Searches around each expected harmonic multiple `h * f0_seed_hz` above `noise_floor_db`, refines peak frequencies via three-point parabolic interpolation, writes up to `partials_out.len()` peaks without heap allocation, and returns `FrameAnalysis { rms_db, f0_seed_hz, partial_count }`.
-- **Error Handling:** Returns `TruePitchError` variants (such as invalid configuration, frame length mismatch, non-finite input, or `InsufficientPartials`) rather than panicking or allocating on error paths.
+- **Signal & Windowing:** Accepts caller-owned PCM sample slices (`&[f64]`) matching `AnalyzerConfig::frame_size` and `sample_rate_hz`, applying a pre-allocated Hann window and forward FFT with zero heap allocations on the analysis path.
+- **Seed Estimation (`f0_seed_hz`):** Estimates an initial fundamental frequency seed via log-magnitude Harmonic Product Spectrum (HPS) within `[min_freq_hz, max_freq_hz]`, refined with three-point parabolic peak interpolation around the winning bin.
+- **Partial Extraction (`PartialPeak`):** Searches around each expected harmonic multiple above `noise_floor_db`, applies three-point parabolic peak interpolation, writes up to `partials_out.len()` peaks without heap allocation, and returns `FrameAnalysis { rms_db, f0_seed_hz, partial_count }`.
+- **Error Handling:** Returns `TruePitchError` variants rather than panicking or allocating on invalid inputs or insufficient partials.
 
 ### TP-05 — String Inharmonicity `B` & Refined `f0` Estimation
 - **Physical Model:** Models stretched-string partial frequencies as $f_h = h \cdot f_0 \sqrt{1 + B h^2}$, linearized via $x_i = h_i^2$ and $y_i = (f_{h_i} / h_i)^2$ so that $y = f_0^2 + (f_0^2 B) x$.
@@ -161,7 +161,7 @@ cargo check -p truepitch-wasm --target wasm32-unknown-unknown
   - Clamps minor negative estimation jitter in `[-1e-4, 0.0)` to `0.0`, rejects values outside `[-1e-4, 0.05]` with `TruePitchError::UnphysicalInharmonicity { b }`, and returns `InharmonicityEstimate { f0_hz, inharmonicity_b, partials_used }`.
 - **Combined Frame Entry Point:** `DspAnalyzer::analyze_frame` runs partial extraction and inharmonicity/refined-`f0` estimation over caller-owned buffers with zero heap allocations.
 
-### TP-06 — Unified Tuner Pitch Evaluation (`ScalaScale`) *(Draft — Lock After Inspecting `ScalaScale`)*
-- **Inputs:** Takes refined pitch/inharmonicity output (`InharmonicityEstimate`), a borrowed `&ScalaScale`, and a positive finite `reference_hz` anchor.
-- **Pitch Mapping:** Evaluates `estimate.f0_hz` against scale degrees generated relative to `reference_hz`, selecting the closest scale degree and computing signed deviation in cents (`1200.0 * (f0_hz / target_hz).log2()`).
-- **Output & Constraints:** Returns a `Copy` tuning evaluation struct with zero heap allocations and explicit `TruePitchError` checks for non-finite or non-positive frequencies/parameters.
+### TP-06 — Unified Tuner Pitch Evaluation & Session Host (`ScalaScale` / `TruePitchSession`)
+- **Pitch Mapping (`evaluate_tuner`):** Validates finite inputs (`estimate.f0_hz`, `estimate.inharmonicity_b`, `root_hz`) and delegates scale evaluation to `ScalaScale::evaluate(estimate.f0_hz, root_hz)`, returning a `Copy` `TunerReading { f0_hz, inharmonicity_b, partials_used, degree, target_hz, cents_offset }`.
+- **Combined DSP + Scale Path (`DspAnalyzer::analyze_and_tune`):** Runs `analyze_frame` and `evaluate_tuner` with zero heap allocations on the per-frame path.
+- **Session Wrapper (`TruePitchSession`):** Pre-allocates `partials_buf` once at construction alongside `DspAnalyzer` and `ScalaScale`, supporting `set_scale`, `evaluate_estimate`, and zero-allocation `process_frame` under `#![forbid(unsafe_code)]`.

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rustfft::{Fft, FftPlanner, num_complex::Complex};
 
-use crate::{AnalyzerConfig, TruePitchError};
+use crate::{AnalyzerConfig, ScaleMatch, ScalaScale, TruePitchError};
 
 const HPS_MAX_HARMONICS: usize = 6;
 const HPS_EPSILON: f64 = 1e-12;
@@ -48,6 +48,23 @@ pub struct InharmonicityEstimate {
     pub inharmonicity_b: f64,
     /// Number of valid positive-amplitude partials included in the regression.
     pub partials_used: usize,
+}
+
+/// Unified refined pitch, string inharmonicity, and scale evaluation result.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TunerReading {
+    /// Refined fundamental frequency `f0` in Hz.
+    pub f0_hz: f64,
+    /// Estimated string stiffness coefficient `B` (`>= 0.0`).
+    pub inharmonicity_b: f64,
+    /// Number of partials included in the inharmonicity regression.
+    pub partials_used: usize,
+    /// Matched scale degree index (`0` denotes root / period wrap).
+    pub degree: usize,
+    /// Target pitch frequency in Hz for the matched scale degree.
+    pub target_hz: f64,
+    /// Signed pitch deviation in cents relative to `target_hz`.
+    pub cents_offset: f64,
 }
 
 /// Zero-allocation (per-frame) DSP analyzer for partial extraction.
@@ -301,6 +318,19 @@ impl DspAnalyzer {
         )?;
         let estimate = estimate_inharmonicity(active_partials)?;
         Ok((analysis, estimate))
+    }
+
+    /// Runs frame extraction, inharmonicity estimation, and `ScalaScale` evaluation with zero heap allocations.
+    pub fn analyze_and_tune(
+        &mut self,
+        samples: &[f64],
+        partials_out: &mut [PartialPeak],
+        scale: &ScalaScale,
+        root_hz: f64,
+    ) -> Result<(FrameAnalysis, TunerReading), TruePitchError> {
+        let (analysis, estimate) = self.analyze_frame(samples, partials_out)?;
+        let reading = evaluate_tuner(estimate, scale, root_hz)?;
+        Ok((analysis, reading))
     }
 
     fn estimate_f0_seed_hps(&self, nyquist_idx: usize) -> Result<f64, TruePitchError> {
@@ -577,6 +607,34 @@ pub fn estimate_inharmonicity(
         f0_hz,
         inharmonicity_b,
         partials_used: valid_count,
+    })
+}
+
+/// Combines an `InharmonicityEstimate` with `ScalaScale::evaluate` into a `TunerReading`.
+pub fn evaluate_tuner(
+    estimate: InharmonicityEstimate,
+    scale: &ScalaScale,
+    root_hz: f64,
+) -> Result<TunerReading, TruePitchError> {
+    if !estimate.f0_hz.is_finite() || !estimate.inharmonicity_b.is_finite() {
+        return Err(TruePitchError::NonFiniteInput);
+    }
+    if !root_hz.is_finite() {
+        return Err(TruePitchError::NonFiniteInput);
+    }
+    let ScaleMatch {
+        degree,
+        target_hz,
+        cents_offset,
+    } = scale.evaluate(estimate.f0_hz, root_hz)?;
+
+    Ok(TunerReading {
+        f0_hz: estimate.f0_hz,
+        inharmonicity_b: estimate.inharmonicity_b,
+        partials_used: estimate.partials_used,
+        degree,
+        target_hz,
+        cents_offset,
     })
 }
 
@@ -1015,6 +1073,24 @@ mod tests {
         assert!(frame.partial_count >= 5);
         assert!((est.f0_hz - true_f0).abs() < 1.0);
         assert!(est.inharmonicity_b > 0.0001 && est.inharmonicity_b < 0.0015);
+        Ok(())
+    }
+
+    #[test]
+    fn evaluates_refined_f0_against_scala_scale() -> TestResult {
+        let scl = "\
+! 12-TET test scale\n12 TET\n12\n100.0\n200.0\n300.0\n400.0\n500.0\n600.0\n700.0\n800.0\n900.0\n1000.0\n1100.0\n2/1\n";
+        let scale = ScalaScale::parse(scl)?;
+        let est = InharmonicityEstimate {
+            f0_hz: 440.0 * 2.0_f64.powf(15.0 / 1200.0),
+            inharmonicity_b: 0.0002,
+            partials_used: 5,
+        };
+        let reading = evaluate_tuner(est, &scale, 440.0)?;
+        assert_eq!(reading.degree, 0);
+        assert!((reading.target_hz - 440.0).abs() < 1e-9);
+        assert!((reading.cents_offset - 15.0).abs() < 1e-9);
+        assert_eq!(reading.partials_used, 5);
         Ok(())
     }
 }
