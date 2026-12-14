@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 mod dsp;
-pub use dsp::{DspAnalyzer, FrameAnalysis, PartialPeak};
+pub use dsp::{DspAnalyzer, FrameAnalysis, InharmonicityEstimate, PartialPeak, estimate_inharmonicity};
 
 const DEFAULT_SAMPLE_RATE_HZ: f64 = 48_000.0;
 const DEFAULT_FRAME_SIZE: usize = 4_096;

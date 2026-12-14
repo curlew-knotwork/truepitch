@@ -143,3 +143,25 @@ cargo check -p truepitch-wasm --target wasm32-unknown-unknown
 * **Cold vs. Hot Allocation Split:** `.scl` parsing allocates `Vec<f64>` ratios on the cold path; `ScalaScale::evaluate(&self, freq_hz, root_hz)` performs zero heap allocations on the hot path.
 * **`.scl` Grammar & Invariants:** Skips blank lines and `!` comment lines; reads trimmed description, declared note count `N >= 1`, and exact `N` pitch entries (rejecting missing, extra, or non-ascending entries). Supports cents tokens (containing `.`, converted via `2^(cents/1200)`), fractional ratios (`num/den`), and bare integer ratios (`n` -> `n/1`), enforcing strictly ascending ratios above `1.0`.
 * **Cents-Space Period Folding:** `evaluate` validates positive finite `freq_hz` and `root_hz`, folds `log2` pitch distance in cents across the scale's period (`period_ratio`), snaps to the nearest scale degree (including octave wrap to degree `0`), and returns `ScaleMatch { degree, target_hz, cents_offset }`.
+
+## Locked Specifications
+
+### TP-04 — Frame Partial Extraction & Log-Magnitude HPS Seeding
+- **Signal & Windowing:** Accepts caller-owned PCM sample slices (`&[f64]`) matching `AnalyzerConfig::frame_size` and `sample_rate_hz`, applying a pre-allocated Hann window and forward FFT (`rustfft`) with zero heap allocations on the analysis path.
+- **Seed Estimation (`f0_seed_hz`):** Estimates an initial fundamental frequency seed via log-magnitude Harmonic Product Spectrum (HPS) across harmonics `1..=H` (`H = min(max_partials, max_harmonics)`) within `[min_freq_hz, max_freq_hz]`, with three-point parabolic peak interpolation around the winning bin.
+- **Partial Extraction (`PartialPeak`):** Searches around each expected harmonic multiple `h * f0_seed_hz` above `noise_floor_db`, refines peak frequencies via three-point parabolic interpolation, writes up to `partials_out.len()` peaks without heap allocation, and returns `FrameAnalysis { rms_db, f0_seed_hz, partial_count }`.
+- **Error Handling:** Returns `TruePitchError` variants (such as invalid configuration, frame length mismatch, non-finite input, or `InsufficientPartials`) rather than panicking or allocating on error paths.
+
+### TP-05 — String Inharmonicity `B` & Refined `f0` Estimation
+- **Physical Model:** Models stretched-string partial frequencies as $f_h = h \cdot f_0 \sqrt{1 + B h^2}$, linearized via $x_i = h_i^2$ and $y_i = (f_{h_i} / h_i)^2$ so that $y = f_0^2 + (f_0^2 B) x$.
+- **Estimator (`estimate_inharmonicity`):** Operates on `&[PartialPeak]` in $O(n)$ time and $O(1)$ stack space with zero heap allocations using two-pass centered weighted least squares weighted by $w_i = \text{amplitude}_i^2$.
+- **Validation & Bounds:**
+  - Rejects non-finite frequencies/amplitudes with `TruePitchError::NonFiniteInput`.
+  - Requires at least `3` distinct positive-amplitude harmonics (`harmonic_number >= 1`, `frequency_hz > 0.0`, `amplitude > 0.0`) and non-degenerate variance; otherwise returns `TruePitchError::InsufficientPartials`.
+  - Clamps minor negative estimation jitter in `[-1e-4, 0.0)` to `0.0`, rejects values outside `[-1e-4, 0.05]` with `TruePitchError::UnphysicalInharmonicity { b }`, and returns `InharmonicityEstimate { f0_hz, inharmonicity_b, partials_used }`.
+- **Combined Frame Entry Point:** `DspAnalyzer::analyze_frame` runs partial extraction and inharmonicity/refined-`f0` estimation over caller-owned buffers with zero heap allocations.
+
+### TP-06 — Unified Tuner Pitch Evaluation (`ScalaScale`) *(Draft — Lock After Inspecting `ScalaScale`)*
+- **Inputs:** Takes refined pitch/inharmonicity output (`InharmonicityEstimate`), a borrowed `&ScalaScale`, and a positive finite `reference_hz` anchor.
+- **Pitch Mapping:** Evaluates `estimate.f0_hz` against scale degrees generated relative to `reference_hz`, selecting the closest scale degree and computing signed deviation in cents (`1200.0 * (f0_hz / target_hz).log2()`).
+- **Output & Constraints:** Returns a `Copy` tuning evaluation struct with zero heap allocations and explicit `TruePitchError` checks for non-finite or non-positive frequencies/parameters.

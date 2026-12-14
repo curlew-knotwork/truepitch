@@ -12,6 +12,10 @@ const PARTIAL_MIN_HALF_BINS: usize = 2;
 const MIN_VALID_PARTIALS: usize = 3;
 const PEAK_NOISE_MULTIPLIER: f64 = 2.0;
 const CONCAVITY_EPSILON: f64 = 1e-15;
+const INHARMONICITY_MIN_PARTIALS: usize = 3;
+const INHARMONICITY_NEG_JITTER_TOL: f64 = -1e-4;
+const INHARMONICITY_MAX_B: f64 = 0.05;
+const REGRESSION_DENOM_EPSILON: f64 = 1e-12;
 
 /// Extracted spectral partial peak on a single frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -33,6 +37,17 @@ pub struct FrameAnalysis {
     pub f0_seed_hz: f64,
     /// Number of valid peaks written to the caller's `partials_out` slice.
     pub partial_count: usize,
+}
+
+/// Refined fundamental frequency and string inharmonicity coefficient `B`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InharmonicityEstimate {
+    /// Refined fundamental frequency `f0` in Hz.
+    pub f0_hz: f64,
+    /// Dimensionless string stiffness inharmonicity coefficient `B` (`>= 0.0`).
+    pub inharmonicity_b: f64,
+    /// Number of valid positive-amplitude partials included in the regression.
+    pub partials_used: usize,
 }
 
 /// Zero-allocation (per-frame) DSP analyzer for partial extraction.
@@ -271,6 +286,23 @@ impl DspAnalyzer {
         })
     }
 
+    /// Extracts partials and estimates refined `f0` and inharmonicity `B` in one zero-allocation pass.
+    pub fn analyze_frame(
+        &mut self,
+        samples: &[f64],
+        partials_out: &mut [PartialPeak],
+    ) -> Result<(FrameAnalysis, InharmonicityEstimate), TruePitchError> {
+        let analysis = self.extract_partials(samples, partials_out)?;
+        let active_partials = partials_out.get(..analysis.partial_count).ok_or(
+            TruePitchError::InsufficientPartials {
+                found: 0,
+                required: INHARMONICITY_MIN_PARTIALS,
+            },
+        )?;
+        let estimate = estimate_inharmonicity(active_partials)?;
+        Ok((analysis, estimate))
+    }
+
     fn estimate_f0_seed_hps(&self, nyquist_idx: usize) -> Result<f64, TruePitchError> {
         let max_candidate_bin = nyquist_idx.saturating_sub(1);
         if max_candidate_bin < 1 {
@@ -406,6 +438,146 @@ impl DspAnalyzer {
 
         best_idx
     }
+}
+
+/// Estimates refined `f0` and string inharmonicity `B` from extracted partials
+/// via two-pass centered weighted linear regression on `(h^2, (f_h / h)^2)`.
+///
+/// Performs zero heap allocations and runs in `O(n)` time and `O(1)` stack space.
+pub fn estimate_inharmonicity(
+    partials: &[PartialPeak],
+) -> Result<InharmonicityEstimate, TruePitchError> {
+    let mut weight_sum = 0.0_f64;
+    let mut wx_sum = 0.0_f64;
+    let mut wy_sum = 0.0_f64;
+    let mut valid_count = 0_usize;
+
+    let mut distinct_h1: Option<usize> = None;
+    let mut distinct_h2: Option<usize> = None;
+    let mut has_three_distinct_harmonics = false;
+
+    for partial in partials {
+        if !partial.frequency_hz.is_finite() || !partial.amplitude.is_finite() {
+            return Err(TruePitchError::NonFiniteInput);
+        }
+        if partial.harmonic_number == 0
+            || partial.frequency_hz <= 0.0
+            || partial.amplitude <= 0.0
+        {
+            continue;
+        }
+
+        let h_f64 = usize_to_f64(partial.harmonic_number)?;
+        let h_sq = h_f64 * h_f64;
+        let f_over_h = partial.frequency_hz / h_f64;
+        let y = f_over_h * f_over_h;
+        let w = partial.amplitude * partial.amplitude;
+
+        if !h_sq.is_finite() || !y.is_finite() || !w.is_finite() || w <= 0.0 {
+            continue;
+        }
+
+        weight_sum += w;
+        wx_sum += w * h_sq;
+        wy_sum += w * y;
+        valid_count = valid_count.saturating_add(1);
+
+        let h = partial.harmonic_number;
+        match (distinct_h1, distinct_h2) {
+            (None, _) => distinct_h1 = Some(h),
+            (Some(h1), None) if h != h1 => distinct_h2 = Some(h),
+            (Some(h1), Some(h2)) if h != h1 && h != h2 => {
+                has_three_distinct_harmonics = true;
+            }
+            _ => {}
+        }
+    }
+
+    if valid_count < INHARMONICITY_MIN_PARTIALS || !has_three_distinct_harmonics {
+        let effective_found = if has_three_distinct_harmonics {
+            valid_count
+        } else if distinct_h2.is_some() {
+            2
+        } else if distinct_h1.is_some() {
+            1
+        } else {
+            0
+        };
+        return Err(TruePitchError::InsufficientPartials {
+            found: effective_found,
+            required: INHARMONICITY_MIN_PARTIALS,
+        });
+    }
+
+    if !weight_sum.is_finite() || weight_sum <= 0.0 || !wx_sum.is_finite() || !wy_sum.is_finite() {
+        return Err(TruePitchError::InsufficientPartials {
+            found: 0,
+            required: INHARMONICITY_MIN_PARTIALS,
+        });
+    }
+
+    let x_mean = wx_sum / weight_sum;
+    let y_mean = wy_sum / weight_sum;
+
+    let mut s_xx = 0.0_f64;
+    let mut s_xy = 0.0_f64;
+
+    for partial in partials {
+        if partial.harmonic_number == 0
+            || partial.frequency_hz <= 0.0
+            || partial.amplitude <= 0.0
+        {
+            continue;
+        }
+
+        let h_f64 = usize_to_f64(partial.harmonic_number)?;
+        let h_sq = h_f64 * h_f64;
+        let f_over_h = partial.frequency_hz / h_f64;
+        let y = f_over_h * f_over_h;
+        let w = partial.amplitude * partial.amplitude;
+
+        if !h_sq.is_finite() || !y.is_finite() || !w.is_finite() || w <= 0.0 {
+            continue;
+        }
+
+        let dx = h_sq - x_mean;
+        let dy = y - y_mean;
+        s_xx += w * dx * dx;
+        s_xy += w * dx * dy;
+    }
+
+    if !s_xx.is_finite() || s_xx <= REGRESSION_DENOM_EPSILON || !s_xy.is_finite() {
+        return Err(TruePitchError::InsufficientPartials {
+            found: valid_count,
+            required: INHARMONICITY_MIN_PARTIALS,
+        });
+    }
+
+    let slope = s_xy / s_xx;
+    let intercept = y_mean - slope * x_mean;
+
+    if !slope.is_finite() || !intercept.is_finite() || intercept <= 0.0 {
+        return Err(TruePitchError::UnphysicalInharmonicity { b: f64::NAN });
+    }
+
+    let raw_b = slope / intercept;
+    if !raw_b.is_finite()
+        || !(INHARMONICITY_NEG_JITTER_TOL..=INHARMONICITY_MAX_B).contains(&raw_b)
+    {
+        return Err(TruePitchError::UnphysicalInharmonicity { b: raw_b });
+    }
+
+    let inharmonicity_b = if raw_b < 0.0 { 0.0 } else { raw_b };
+    let f0_hz = intercept.sqrt();
+    if !f0_hz.is_finite() || f0_hz <= 0.0 {
+        return Err(TruePitchError::UnphysicalInharmonicity { b: raw_b });
+    }
+
+    Ok(InharmonicityEstimate {
+        f0_hz,
+        inharmonicity_b,
+        partials_used: valid_count,
+    })
 }
 
 fn parabolic_delta(spectrum: &[f64], peak_idx: usize) -> f64 {
@@ -682,6 +854,167 @@ mod tests {
         let mut out = empty_partials(cfg.max_partials);
         let res = analyzer.extract_partials(&noise, &mut out);
         assert!(matches!(res, Err(TruePitchError::InsufficientPartials { .. })));
+        Ok(())
+    }
+
+    fn make_synthetic_partials(
+        f0_hz: f64,
+        inharmonicity_b: f64,
+        harmonics: &[(usize, f64)],
+    ) -> Result<Vec<PartialPeak>, Box<dyn std::error::Error>> {
+        let mut peaks = Vec::with_capacity(harmonics.len());
+        for &(h, amp) in harmonics {
+            let h_u32 = u32::try_from(h)?;
+            let h_f64 = f64::from(h_u32);
+            let freq = f0_hz * h_f64 * (1.0 + inharmonicity_b * h_f64 * h_f64).sqrt();
+            peaks.push(PartialPeak {
+                harmonic_number: h,
+                frequency_hz: freq,
+                amplitude: amp,
+            });
+        }
+        Ok(peaks)
+    }
+
+    #[test]
+    fn recovers_exact_f0_and_inharmonicity_across_string_regimes() -> TestResult {
+        let cases = [
+            (82.41_f64, 0.0_f64),
+            (110.0_f64, 0.00012_f64),
+            (130.81_f64, 0.00045_f64),
+            (261.63_f64, 0.0085_f64),
+        ];
+
+        for (true_f0, true_b) in cases {
+            let partials = make_synthetic_partials(
+                true_f0,
+                true_b,
+                &[(1, 0.40), (2, 0.30), (3, 0.22), (4, 0.15), (5, 0.10), (6, 0.06)],
+            )?;
+            let est = estimate_inharmonicity(&partials)?;
+            assert!((est.f0_hz - true_f0).abs() < 1e-10);
+            assert!((est.inharmonicity_b - true_b).abs() < 1e-12);
+            assert_eq!(est.partials_used, 6);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn handles_non_contiguous_and_out_of_order_partials() -> TestResult {
+        let true_f0 = 146.83_f64;
+        let true_b = 0.00032_f64;
+        let partials = make_synthetic_partials(
+            true_f0,
+            true_b,
+            &[(5, 0.14), (2, 0.32), (7, 0.09), (3, 0.24)],
+        )?;
+        let est = estimate_inharmonicity(&partials)?;
+        assert!((est.f0_hz - true_f0).abs() < 1e-10);
+        assert!((est.inharmonicity_b - true_b).abs() < 1e-12);
+        assert_eq!(est.partials_used, 4);
+        Ok(())
+    }
+
+    #[test]
+    fn clamps_tiny_negative_jitter_to_zero_and_rejects_unphysical_b() -> TestResult {
+        let f0 = 110.0_f64;
+        let tiny_neg_b = -2.5e-5_f64;
+        let jitter_partials = make_synthetic_partials(
+            f0,
+            tiny_neg_b,
+            &[(1, 0.35), (2, 0.25), (3, 0.18), (4, 0.12)],
+        )?;
+        let est = estimate_inharmonicity(&jitter_partials)?;
+        assert_eq!(est.inharmonicity_b, 0.0);
+        assert!((est.f0_hz - f0).abs() < 1e-3);
+
+        let strong_neg_partials = make_synthetic_partials(
+            f0,
+            -0.002_f64,
+            &[(1, 0.35), (2, 0.25), (3, 0.18)],
+        )?;
+        assert!(matches!(
+            estimate_inharmonicity(&strong_neg_partials),
+            Err(TruePitchError::UnphysicalInharmonicity { .. })
+        ));
+
+        let excessive_b_partials = make_synthetic_partials(
+            f0,
+            0.08_f64,
+            &[(1, 0.35), (2, 0.25), (3, 0.18)],
+        )?;
+        assert!(matches!(
+            estimate_inharmonicity(&excessive_b_partials),
+            Err(TruePitchError::UnphysicalInharmonicity { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_insufficient_duplicate_or_non_finite_partials() -> TestResult {
+        let too_few = make_synthetic_partials(110.0, 0.0002, &[(1, 0.3), (2, 0.2)])?;
+        assert_eq!(
+            estimate_inharmonicity(&too_few),
+            Err(TruePitchError::InsufficientPartials {
+                found: 2,
+                required: 3,
+            })
+        );
+
+        let duplicate_h = [
+            PartialPeak { harmonic_number: 1, frequency_hz: 110.0, amplitude: 0.3 },
+            PartialPeak { harmonic_number: 1, frequency_hz: 110.1, amplitude: 0.25 },
+            PartialPeak { harmonic_number: 2, frequency_hz: 220.2, amplitude: 0.2 },
+        ];
+        assert_eq!(
+            estimate_inharmonicity(&duplicate_h),
+            Err(TruePitchError::InsufficientPartials {
+                found: 2,
+                required: 3,
+            })
+        );
+
+        let non_finite = [
+            PartialPeak { harmonic_number: 1, frequency_hz: 110.0, amplitude: 0.3 },
+            PartialPeak { harmonic_number: 2, frequency_hz: f64::NAN, amplitude: 0.2 },
+            PartialPeak { harmonic_number: 3, frequency_hz: 330.0, amplitude: 0.1 },
+        ];
+        assert_eq!(
+            estimate_inharmonicity(&non_finite),
+            Err(TruePitchError::NonFiniteInput)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn analyze_frame_end_to_end_estimates_stiff_string() -> TestResult {
+        let cfg = AnalyzerConfig {
+            sample_rate_hz: 48000.0,
+            frame_size: 8192,
+            min_freq_hz: 50.0,
+            max_freq_hz: 500.0,
+            max_partials: 8,
+            noise_floor_db: -60.0,
+        };
+        let mut analyzer = DspAnalyzer::new(cfg)?;
+
+        let true_f0 = 110.0_f64;
+        let true_b = 0.0005_f64;
+        let mut samples = vec![0.0_f64; cfg.frame_size];
+        fill_harmonic_signal(
+            &mut samples,
+            cfg.sample_rate_hz,
+            true_f0,
+            true_b,
+            0.32,
+            &[0.24, 0.18, 0.14, 0.10, 0.07],
+        )?;
+
+        let mut partials_out = empty_partials(cfg.max_partials);
+        let (frame, est) = analyzer.analyze_frame(&samples, &mut partials_out)?;
+        assert!(frame.partial_count >= 5);
+        assert!((est.f0_hz - true_f0).abs() < 1.0);
+        assert!(est.inharmonicity_b > 0.0001 && est.inharmonicity_b < 0.0015);
         Ok(())
     }
 }
