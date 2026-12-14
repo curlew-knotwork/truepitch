@@ -105,7 +105,27 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check -p truepitch-wasm --target wasm32-unknown-unknown
 
-# ----
+---
+
+## 5. Hot-Path DSP Pipeline (`TP-04`)
+
+### 5.1 Types & Ownership
+- `PartialPeak`: `harmonic_number: usize` (1-based), `frequency_hz: f64`, `amplitude: f64`.
+- `FrameAnalysis`: `rms_db: f64`, `f0_seed_hz: f64`, `partial_count: usize`.
+- `DspAnalyzer`: holds `AnalyzerConfig`, `Arc<dyn Fft<f64>>`, `df_hz: f64`, `coherent_norm: f64`, and pre-allocated buffers (`window`, `fft_buffer`, `fft_scratch`, `magnitude_spectrum`, `hps_scores`).
+- `DspAnalyzer::new(config: AnalyzerConfig) -> Result<Self, TruePitchError>` validates `config`, plans the forward `f64` FFT once, computes the periodic Hann window and normalization constant, and pre-allocates all scratch/spectral buffers.
+- `DspAnalyzer::extract_partials(&mut self, samples: &[f64], partials_out: &mut [PartialPeak]) -> Result<FrameAnalysis, TruePitchError>` performs **zero heap allocations** and uses no `unsafe`, `unwrap`/`expect`/`panic!`, or unchecked slice indexing.
+
+### 5.2 Deterministic Validation & Execution Order
+1. **Slice lengths:** Return `Err(TruePitchError::FrameLengthMismatch)` if `samples.len() != config.frame_size` or `partials_out.len() < config.max_partials`.
+2. **Finiteness, RMS & windowing:** Single pass checks `sample.is_finite()` (else `Err(TruePitchError::NonFiniteInput)`), accumulates sum of squares, and writes `Complex::new(sample * w[n], 0.0)` into `fft_buffer`. Computes `rms = (sum_sq / n_f64).sqrt()`; rejects non-positive/non-finite `rms` or `20.0 * rms.log10() < config.noise_floor_db` with `Err(TruePitchError::SignalBelowNoiseFloor)`.
+3. **FFT & magnitude spectrum:** Runs `fft.process_with_scratch(&mut fft_buffer, &mut fft_scratch)` and fills `magnitude_spectrum[0..=N/2]` scaled by `coherent_norm` (`0.5 * coherent_norm` on DC and Nyquist bins). Rejects non-finite magnitudes with `Err(TruePitchError::NonFiniteInput)`.
+4. **Log-HPS $f_0$ seed:** Evaluates candidate fundamental bins in `[ceil(min_freq_hz / df), floor(max_freq_hz / df)]` clamped to `[1, N/2 - 1]`. Uses up to `h_cap = config.max_partials.min(6)` harmonics with `H_k = min(h_cap, ((N/2 - 1) / k))` (requiring `H_k >= 2`) and length-normalized log score `(1 / H_k) * sum_{h=1..=H_k} ln(mag[h * k] + 1e-12)`. Refines best bin with 3-point parabolic interpolation (`delta` clamped to `[-0.5, 0.5]`) and checks `f0_seed_hz` lies within `[config.min_freq_hz, config.max_freq_hz]`; otherwise returns `Err(TruePitchError::InsufficientPartials)`.
+5. **Partial peak extraction:** Computes mean interior magnitude `mean_mag` and sets `peak_threshold = (2.0 * mean_mag).max(f64::MIN_POSITIVE)`. For each harmonic `h` in `1..=config.max_partials` with `h * f0_seed_hz < 0.5 * sample_rate_hz - df_hz`, searches `[k_start, k_end]` with half-width `max(2, round(0.03 * f_pred / df_hz))` for strict local maxima (`mag[k] >= mag[k - 1]` and `mag[k] >= mag[k + 1]`) meeting `peak_threshold`. Refines each matched peak with 3-point parabolic interpolation (falling back to `delta = 0.0` unless concave-down `alpha - 2.0 * beta + gamma < -1e-15 * beta`). Requires `partial_count >= 3` (else `Err(TruePitchError::InsufficientPartials)`).
+
+---
+
+# --------------------------------------------------------------
 
 ## Locked Specifications (TP-01 – TP-03)
 

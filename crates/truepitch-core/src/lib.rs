@@ -3,6 +3,9 @@
 use std::error::Error;
 use std::fmt;
 
+mod dsp;
+pub use dsp::{DspAnalyzer, FrameAnalysis, PartialPeak};
+
 const DEFAULT_SAMPLE_RATE_HZ: f64 = 48_000.0;
 const DEFAULT_FRAME_SIZE: usize = 4_096;
 const DEFAULT_MIN_FREQ_HZ: f64 = 50.0;
