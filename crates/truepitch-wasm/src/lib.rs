@@ -130,6 +130,127 @@ mod tests {
     }
 
     #[test]
+    fn evaluate_tuner_rejects_non_finite_and_non_positive_inputs() -> Result<(), Box<dyn std::error::Error>> {
+        let scale = ScalaScale::parse(SAMPLE_12_TET)?;
+
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let err_f0 = evaluate_tuner(
+                InharmonicityEstimate {
+                    f0_hz: bad,
+                    inharmonicity_b: 0.0001,
+                    partials_used: 4,
+                },
+                &scale,
+                440.0,
+            );
+            assert!(matches!(err_f0, Err(TruePitchError::NonFiniteInput)));
+
+            let err_b = evaluate_tuner(
+                InharmonicityEstimate {
+                    f0_hz: 440.0,
+                    inharmonicity_b: bad,
+                    partials_used: 4,
+                },
+                &scale,
+                440.0,
+            );
+            assert!(matches!(err_b, Err(TruePitchError::NonFiniteInput)));
+
+            let err_root = evaluate_tuner(
+                InharmonicityEstimate {
+                    f0_hz: 440.0,
+                    inharmonicity_b: 0.0001,
+                    partials_used: 4,
+                },
+                &scale,
+                bad,
+            );
+            assert!(matches!(err_root, Err(TruePitchError::NonFiniteInput)));
+        }
+
+        for non_pos in [0.0, -220.0] {
+            let err_f0 = evaluate_tuner(
+                InharmonicityEstimate {
+                    f0_hz: non_pos,
+                    inharmonicity_b: 0.0001,
+                    partials_used: 4,
+                },
+                &scale,
+                440.0,
+            );
+            assert!(matches!(err_f0, Err(TruePitchError::InvalidConfig(_))));
+
+            let err_root = evaluate_tuner(
+                InharmonicityEstimate {
+                    f0_hz: 440.0,
+                    inharmonicity_b: 0.0001,
+                    partials_used: 4,
+                },
+                &scale,
+                non_pos,
+            );
+            assert!(matches!(err_root, Err(TruePitchError::InvalidConfig(_))));
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn non_octave_period_and_sub_root_octave_wrap() -> Result<(), Box<dyn std::error::Error>> {
+        let scl = "\
+! Non-octave 3/2 period scale
+Bohlen-style test
+3
+200.0
+400.0
+3/2
+";
+        let scale = ScalaScale::parse(scl)?;
+        let target = 440.0_f64 * 2.0_f64.powf(200.0 / 1200.0);
+        let est = InharmonicityEstimate {
+            f0_hz: target,
+            inharmonicity_b: 0.0002,
+            partials_used: 5,
+        };
+        let reading = evaluate_tuner(est, &scale, 440.0)?;
+        assert_eq!(reading.degree, 1);
+        assert!((reading.target_hz - target).abs() < 1e-6);
+        assert!(reading.cents_offset.abs() < 1e-6);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_set_scale_preserves_existing_scale_and_rejects_bad_frame() -> Result<(), Box<dyn std::error::Error>> {
+        let cfg = AnalyzerConfig {
+            sample_rate_hz: 48000.0,
+            frame_size: 1024,
+            min_freq_hz: 50.0,
+            max_freq_hz: 500.0,
+            max_partials: 4,
+            noise_floor_db: -60.0,
+        };
+        let mut session = TruePitchSession::new(cfg, SAMPLE_12_TET)?;
+        let before_notes = session.scale().num_notes();
+
+        let bad_scale = session.set_scale("broken
+not_a_number
+");
+        assert!(matches!(bad_scale, Err(TruePitchError::ScalaParseError(_))));
+        assert_eq!(session.scale().num_notes(), before_notes);
+
+        let wrong_len = vec![0.0_f64; 512];
+        let err = session.process_frame(&wrong_len, 440.0);
+        assert!(matches!(
+            err,
+            Err(TruePitchError::FrameLengthMismatch {
+                expected: 1024,
+                actual: 512
+            })
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn session_rejects_invalid_scala_source() {
         let cfg = AnalyzerConfig {
             sample_rate_hz: 48000.0,
