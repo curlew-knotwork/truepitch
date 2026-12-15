@@ -23,6 +23,36 @@ Under the hood, TruePitch is built in Rust to run completely offline in a web br
 
 ## Prerequisites
 
-- Rust stable toolchain with the `wasm32-unknown-unknown` target installed:
-  ```bash
-  rustup target add wasm32-unknown-unknown
+Ensure your environment includes the following tools before running make targets or ./scripts/*:
+
+- Rust toolchain (cargo / rustup): Required to build and test the workspace, plus the Wasm target:
+  - rustup target add wasm32-unknown-unknown
+  - wasm-bindgen-cli (wasm-bindgen): Required by make pkg to generate web-harness/pkg (--target web):
+    cargo install wasm-bindgen-cli
+  - Ensure $HOME/.cargo/bin is on your PATH.
+    python3: Required by make serve-harness to serve the repository over local HTTP ([http://127.0.0.1:8080](http://127.0.0.1:8080)).
+  - Audio decoder (ffmpeg, sox, mpg123, or cvlc): Required by ./scripts/local-wav-fixture.sh and ./scripts/wget-wav-fixture.sh (make fixture / make fetch-fixture) to transcode audio inputs (such as .mp3 or .wav) into mono 16-bit PCM WAV files.
+  
+## Helpful for local testing
+- .wav or .mp3 sound samples for testing
+- Ubuntu: ffmpeg to turn .mp3 to .wav
+- nodejs to test webassembly
+
+## Development, Fixtures, and Browser Harness
+### Scripts (./scripts)
+- ./scripts/local-wav-fixture.sh <audio.(wav|mp3)> [output.wav] [sample_rate_hz] — Transcodes a local audio file to mono 16-bit PCM WAV (with optional output path and sample rate) and runs optional_real_wav_fixture_check with TRUEPITCH_TEST_WAV set.
+- ./scripts/wget-wav-fixture.sh <audio-url> [output.wav] [sample_rate_hz] — Downloads an audio URL (such as .mp3 or .wav) via wget or curl, normalizes it to mono 16-bit PCM WAV, and runs optional_real_wav_fixture_check.
+- ./scripts/verify-tp07.sh [repo_root] — Runs host workspace tests, the test.wav fixture check (when present), strict workspace Clippy (-D warnings), wasm32-unknown-unknown check and Clippy lints, and node --check on web-harness scripts.
+
+## Makefile Targets
+
+make verify
+make fixture SRC=path/to/audio.mp3 [OUT=./test.wav] [SR=48000]
+make fetch-fixture URL=https://example.com/audio.mp3 [OUT=./test.wav] [SR=48000]
+make pkg
+make serve-harness
+
+## Browser AudioWorklet Harness
+
+AudioWorklet.addModule() requires a secure origin such as [http://127.0.0.1](http://127.0.0.1) rather than file://.
+

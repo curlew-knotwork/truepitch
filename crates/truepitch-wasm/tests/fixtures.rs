@@ -216,13 +216,20 @@ pub fn read_mono_pcm_wav<R: Read>(reader: &mut R) -> io::Result<WavPcm> {
 /// Steps across `pcm` in windows of `frame_size` separated by `hop_size` and collects
 /// successful `TunerReading`s, skipping transient frames below the noise floor or without
 /// a valid inharmonicity fit.
-pub fn collect_tuner_readings(
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FixtureCollectionStats {
+    pub accepted: usize,
+    pub below_noise_floor: usize,
+    pub unphysical_inharmonicity: usize,
+}
+
+pub fn collect_tuner_readings_with_stats(
     session: &mut TruePitchSession,
     pcm: &WavPcm,
     frame_size: usize,
     hop_size: usize,
     root_hz: f64,
-) -> io::Result<Vec<TunerReading>> {
+) -> io::Result<(Vec<TunerReading>, FixtureCollectionStats)> {
     if frame_size == 0 || hop_size == 0 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -231,27 +238,49 @@ pub fn collect_tuner_readings(
     }
 
     let mut readings = Vec::new();
+    let mut stats = FixtureCollectionStats::default();
     let mut start = 0_usize;
+
     while let Some(end) = start.checked_add(frame_size) {
         let Some(window) = pcm.samples.get(start..end) else {
             break;
         };
         match session.process_frame(window, root_hz) {
-            Ok((_, reading)) => readings.push(reading),
-            Err(TruePitchError::SignalBelowNoiseFloor { .. })
-            | Err(TruePitchError::UnphysicalInharmonicity { .. }) => {}
+            Ok((_, reading)) => {
+                readings.push(reading);
+                stats.accepted += 1;
+            }
+            Err(TruePitchError::SignalBelowNoiseFloor { .. }) => {
+                stats.below_noise_floor += 1;
+            }
+            Err(TruePitchError::UnphysicalInharmonicity { .. }) => {
+                stats.unphysical_inharmonicity += 1;
+            }
             Err(other) => {
                 return Err(io::Error::other(format!(
                     "session frame processing failed: {other:?}"
                 )));
             }
         }
+
         let Some(next_start) = start.checked_add(hop_size) else {
             break;
         };
         start = next_start;
     }
 
+    Ok((readings, stats))
+}
+
+pub fn collect_tuner_readings(
+    session: &mut TruePitchSession,
+    pcm: &WavPcm,
+    frame_size: usize,
+    hop_size: usize,
+    root_hz: f64,
+) -> io::Result<Vec<TunerReading>> {
+    let (readings, _stats) =
+        collect_tuner_readings_with_stats(session, pcm, frame_size, hop_size, root_hz)?;
     Ok(readings)
 }
 
@@ -457,11 +486,21 @@ fn optional_real_wav_fixture_check() -> Result<(), Box<dyn std::error::Error>> {
         noise_floor_db: -65.0,
     };
     let mut session = TruePitchSession::new(cfg, TWELVE_TET_SCL)?;
-    let readings = collect_tuner_readings(&mut session, &pcm, frame_size, hop_size, 440.0)?;
-    assert!(!readings.is_empty());
+    let (readings, stats) =
+        collect_tuner_readings_with_stats(&mut session, &pcm, frame_size, hop_size, 440.0)?;
+
+    assert!(
+        !readings.is_empty(),
+        "expected at least one valid tuner reading (stats: {stats:?})"
+    );
+    assert!(
+        stats.accepted > stats.unphysical_inharmonicity,
+        "too many unphysical inharmonicity frames relative to accepted readings (stats: {stats:?})"
+    );
+
     for r in &readings {
         assert!(r.f0_hz.is_finite() && r.f0_hz > 0.0);
-        assert!(r.inharmonicity_b.is_finite());
+        assert!(r.inharmonicity_b.is_finite() && r.inharmonicity_b >= 0.0);
         assert!(r.target_hz.is_finite() && r.target_hz > 0.0);
         assert!(r.cents_offset.is_finite());
     }
