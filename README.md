@@ -1,5 +1,7 @@
 # TruePitch
 
+## Status: work-in-progress, not working yet
+
 ## Description
 Offline-first, zero-allocation string inharmonicity (`B`) and microtonal tuning analyzer written in Rust and compiled to WebAssembly (`wasm32-unknown-unknown`) for browser `AudioWorklet` execution.
 
