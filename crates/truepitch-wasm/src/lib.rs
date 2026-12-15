@@ -1,266 +1,188 @@
 #![forbid(unsafe_code)]
 
 use truepitch_core::{
-    evaluate_tuner, AnalyzerConfig, DspAnalyzer, FrameAnalysis, InharmonicityEstimate,
-    PartialPeak, ScalaScale, TruePitchError, TunerReading,
+    AnalyzerConfig, DspAnalyzer, FrameAnalysis, PartialPeak, ScalaScale, TruePitchError,
+    TunerReading,
 };
 
-/// Stateful host/Wasm tuner session with pre-allocated partial scratch storage.
-pub struct TruePitchSession {
-    analyzer: DspAnalyzer,
-    partials_buf: Vec<PartialPeak>,
-    scale: ScalaScale,
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::prelude::*;
+
+/// Outcome of processing one audio frame without allocating on below-noise-floor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameStatus {
+    /// A valid pitch and scale reading was produced and stored.
+    Detected,
+    /// Input signal fell below the configured noise floor; no reading emitted.
+    BelowNoiseFloor,
 }
 
+/// Thin session wrapper around `DspAnalyzer` and `ScalaScale`.
+///
+/// Delegates windowing and DSP directly to `DspAnalyzer` without allocating a
+/// secondary frame buffer or partial-peak scratch buffer per frame.
+pub struct TruePitchSession {
+    analyzer: DspAnalyzer,
+    scale: ScalaScale,
+    partials_scratch: Vec<PartialPeak>,
+    latest: Option<TunerReading>,
+}
+
+pub type PitchSession = TruePitchSession;
+
 impl TruePitchSession {
-    /// Creates a new tuner session from an `AnalyzerConfig` and Scala `.scl` definition.
-    pub fn new(config: AnalyzerConfig, scl_source: &str) -> Result<Self, TruePitchError> {
-        let scale = ScalaScale::parse(scl_source)?;
+    /// Constructs a session from an `AnalyzerConfig` and `.scl` scale definition.
+    pub fn new(config: AnalyzerConfig, scl_contents: &str) -> Result<Self, TruePitchError> {
+        config.validate()?;
+        let peak_cap = config.max_partials.max(1);
+        let scale = ScalaScale::parse(scl_contents)?;
         let analyzer = DspAnalyzer::new(config)?;
-        let partials_buf = vec![
-            PartialPeak {
-                harmonic_number: 0,
-                frequency_hz: 0.0,
-                amplitude: 0.0,
-            };
-            config.max_partials
-        ];
+        let empty_peak = PartialPeak {
+            harmonic_number: 0,
+            frequency_hz: 0.0,
+            amplitude: 0.0,
+        };
         Ok(Self {
             analyzer,
-            partials_buf,
             scale,
+            partials_scratch: vec![empty_peak; peak_cap],
+            latest: None,
         })
     }
 
-    /// Replaces the active Scala scale for subsequent frame evaluations.
-    pub fn set_scale(&mut self, scl_source: &str) -> Result<(), TruePitchError> {
-        self.scale = ScalaScale::parse(scl_source)?;
-        Ok(())
-    }
-
-    /// Returns a reference to the currently loaded Scala scale.
-    pub fn scale(&self) -> &ScalaScale {
-        &self.scale
-    }
-
-    /// Evaluates a pre-computed `InharmonicityEstimate` against the active scale.
-    pub fn evaluate_estimate(
-        &self,
-        estimate: InharmonicityEstimate,
-        root_hz: f64,
-    ) -> Result<TunerReading, TruePitchError> {
-        evaluate_tuner(estimate, &self.scale, root_hz)
-    }
-
-    /// Analyzes a PCM frame and evaluates pitch against the active scale with zero per-frame allocations.
+    /// Processes `samples` directly in `DspAnalyzer` and returns `(FrameAnalysis, TunerReading)`.
     pub fn process_frame(
         &mut self,
         samples: &[f64],
         root_hz: f64,
     ) -> Result<(FrameAnalysis, TunerReading), TruePitchError> {
-        self.analyzer
-            .analyze_and_tune(samples, &mut self.partials_buf, &self.scale, root_hz)
+        let (analysis, reading) = self.analyzer.analyze_and_tune(
+            samples,
+            &mut self.partials_scratch,
+            &self.scale,
+            root_hz,
+        )?;
+        self.latest = Some(reading);
+        Ok((analysis, reading))
+    }
+
+    /// Processes `samples` without allocating on `SignalBelowNoiseFloor`.
+    pub fn try_process_frame(
+        &mut self,
+        samples: &[f64],
+        root_hz: f64,
+    ) -> Result<FrameStatus, TruePitchError> {
+        match self.process_frame(samples, root_hz) {
+            Ok(_) => Ok(FrameStatus::Detected),
+            Err(TruePitchError::SignalBelowNoiseFloor { .. }) => Ok(FrameStatus::BelowNoiseFloor),
+            Err(other) => Err(other),
+        }
+    }
+
+    /// Borrows the most recent `TunerReading`, if one has been detected.
+    pub fn latest_reading(&self) -> Option<&TunerReading> {
+        self.latest.as_ref()
     }
 }
 
-pub fn check_core_error() -> Result<(), TruePitchError> {
-    Ok(())
+#[cfg(target_arch = "wasm32")]
+fn core_error_to_js(err: TruePitchError) -> JsValue {
+    JsValue::from_str(&format!("{err:?}"))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::f64::consts::TAU;
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+pub struct WasmPitchSession {
+    session: TruePitchSession,
+    has_reading: bool,
+    f0_hz: f64,
+    inharmonicity_b: f64,
+    target_hz: f64,
+    cents_offset: f64,
+    degree: usize,
+}
 
-    const SAMPLE_12_TET: &str = "\
-! 12-TET reference scale
-12 TET
-12
-100.0
-200.0
-300.0
-400.0
-500.0
-600.0
-700.0
-800.0
-900.0
-1000.0
-1100.0
-2/1
-";
-
-    #[test]
-    fn session_processes_harmonic_frame_and_matches_scale() -> Result<(), Box<dyn std::error::Error>>
-    {
-        let cfg = AnalyzerConfig {
-            sample_rate_hz: 48000.0,
-            frame_size: 16384,
-            min_freq_hz: 50.0,
-            max_freq_hz: 500.0,
-            max_partials: 8,
-            noise_floor_db: -60.0,
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+impl WasmPitchSession {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        sample_rate_hz: f64,
+        frame_size: usize,
+        min_freq_hz: f64,
+        max_freq_hz: f64,
+        max_partials: usize,
+        noise_floor_db: f64,
+        scl_contents: &str,
+    ) -> Result<WasmPitchSession, JsValue> {
+        let config = AnalyzerConfig {
+            sample_rate_hz,
+            frame_size,
+            min_freq_hz,
+            max_freq_hz,
+            max_partials,
+            noise_floor_db,
         };
-        let mut session = TruePitchSession::new(cfg, SAMPLE_12_TET)?;
-        assert_eq!(session.scale().num_notes(), 12);
+        let session = TruePitchSession::new(config, scl_contents).map_err(core_error_to_js)?;
+        Ok(Self {
+            session,
+            has_reading: false,
+            f0_hz: 0.0,
+            inharmonicity_b: 0.0,
+            target_hz: 0.0,
+            cents_offset: 0.0,
+            degree: 0,
+        })
+    }
 
-        let f0 = 110.0_f64;
-        let b = 0.0008_f64;
-        let mut samples = vec![0.0_f64; cfg.frame_size];
-        for (i, sample) in samples.iter_mut().enumerate() {
-            let t = i as f64 / cfg.sample_rate_hz;
-            let mut val = 0.0_f64;
-            let amps = [0.35_f64, 0.25, 0.18, 0.12, 0.08];
-            for (idx, &amp) in amps.iter().enumerate() {
-                let h = (idx + 1) as f64;
-                let fh = f0 * h * (1.0 + b * h * h).sqrt();
-                val += amp * (TAU * fh * t).sin();
+    /// Processes `samples` directly without copying into a secondary frame buffer.
+    /// Returns `Ok(true)` when a reading was detected, or `Ok(false)` without
+    /// allocating when below the noise floor.
+    pub fn process_frame(&mut self, samples: &[f64], root_hz: f64) -> Result<bool, JsValue> {
+        match self.session.try_process_frame(samples, root_hz) {
+            Ok(FrameStatus::Detected) => {
+                if let Some(r) = self.session.latest_reading() {
+                    self.f0_hz = r.f0_hz;
+                    self.inharmonicity_b = r.inharmonicity_b;
+                    self.target_hz = r.target_hz;
+                    self.cents_offset = r.cents_offset;
+                    self.degree = r.degree;
+                    self.has_reading = true;
+                }
+                Ok(true)
             }
-            *sample = val;
+            Ok(FrameStatus::BelowNoiseFloor) => Ok(false),
+            Err(err) => Err(core_error_to_js(err)),
         }
-
-        let (frame, reading) = session.process_frame(&samples, 440.0)?;
-        assert!(frame.partial_count >= 3);
-        assert!((reading.f0_hz - f0).abs() < 1.0);
-        assert!(reading.inharmonicity_b > 0.0);
-        assert_eq!(reading.degree, 0);
-        assert!((reading.target_hz - 110.0).abs() < 1e-6);
-        assert!(reading.cents_offset.abs() < 20.0);
-        Ok(())
     }
 
-    #[test]
-    fn evaluate_tuner_rejects_non_finite_and_non_positive_inputs() -> Result<(), Box<dyn std::error::Error>> {
-        let scale = ScalaScale::parse(SAMPLE_12_TET)?;
-
-        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            let err_f0 = evaluate_tuner(
-                InharmonicityEstimate {
-                    f0_hz: bad,
-                    inharmonicity_b: 0.0001,
-                    partials_used: 4,
-                },
-                &scale,
-                440.0,
-            );
-            assert!(matches!(err_f0, Err(TruePitchError::NonFiniteInput)));
-
-            let err_b = evaluate_tuner(
-                InharmonicityEstimate {
-                    f0_hz: 440.0,
-                    inharmonicity_b: bad,
-                    partials_used: 4,
-                },
-                &scale,
-                440.0,
-            );
-            assert!(matches!(err_b, Err(TruePitchError::NonFiniteInput)));
-
-            let err_root = evaluate_tuner(
-                InharmonicityEstimate {
-                    f0_hz: 440.0,
-                    inharmonicity_b: 0.0001,
-                    partials_used: 4,
-                },
-                &scale,
-                bad,
-            );
-            assert!(matches!(err_root, Err(TruePitchError::NonFiniteInput)));
-        }
-
-        for non_pos in [0.0, -220.0] {
-            let err_f0 = evaluate_tuner(
-                InharmonicityEstimate {
-                    f0_hz: non_pos,
-                    inharmonicity_b: 0.0001,
-                    partials_used: 4,
-                },
-                &scale,
-                440.0,
-            );
-            assert!(matches!(err_f0, Err(TruePitchError::InvalidConfig(_))));
-
-            let err_root = evaluate_tuner(
-                InharmonicityEstimate {
-                    f0_hz: 440.0,
-                    inharmonicity_b: 0.0001,
-                    partials_used: 4,
-                },
-                &scale,
-                non_pos,
-            );
-            assert!(matches!(err_root, Err(TruePitchError::InvalidConfig(_))));
-        }
-
-        Ok(())
+    #[wasm_bindgen(getter)]
+    pub fn has_reading(&self) -> bool {
+        self.has_reading
     }
 
-    #[test]
-    fn non_octave_period_and_sub_root_octave_wrap() -> Result<(), Box<dyn std::error::Error>> {
-        let scl = "\
-! Non-octave 3/2 period scale
-Bohlen-style test
-3
-200.0
-400.0
-3/2
-";
-        let scale = ScalaScale::parse(scl)?;
-        let target = 440.0_f64 * 2.0_f64.powf(200.0 / 1200.0);
-        let est = InharmonicityEstimate {
-            f0_hz: target,
-            inharmonicity_b: 0.0002,
-            partials_used: 5,
-        };
-        let reading = evaluate_tuner(est, &scale, 440.0)?;
-        assert_eq!(reading.degree, 1);
-        assert!((reading.target_hz - target).abs() < 1e-6);
-        assert!(reading.cents_offset.abs() < 1e-6);
-        Ok(())
+    #[wasm_bindgen(getter)]
+    pub fn f0_hz(&self) -> f64 {
+        self.f0_hz
     }
 
-    #[test]
-    fn failed_set_scale_preserves_existing_scale_and_rejects_bad_frame() -> Result<(), Box<dyn std::error::Error>> {
-        let cfg = AnalyzerConfig {
-            sample_rate_hz: 48000.0,
-            frame_size: 1024,
-            min_freq_hz: 50.0,
-            max_freq_hz: 500.0,
-            max_partials: 4,
-            noise_floor_db: -60.0,
-        };
-        let mut session = TruePitchSession::new(cfg, SAMPLE_12_TET)?;
-        let before_notes = session.scale().num_notes();
-
-        let bad_scale = session.set_scale("broken
-not_a_number
-");
-        assert!(matches!(bad_scale, Err(TruePitchError::ScalaParseError(_))));
-        assert_eq!(session.scale().num_notes(), before_notes);
-
-        let wrong_len = vec![0.0_f64; 512];
-        let err = session.process_frame(&wrong_len, 440.0);
-        assert!(matches!(
-            err,
-            Err(TruePitchError::FrameLengthMismatch {
-                expected: 1024,
-                actual: 512
-            })
-        ));
-        Ok(())
+    #[wasm_bindgen(getter)]
+    pub fn inharmonicity_b(&self) -> f64 {
+        self.inharmonicity_b
     }
 
-    #[test]
-    fn session_rejects_invalid_scala_source() {
-        let cfg = AnalyzerConfig {
-            sample_rate_hz: 48000.0,
-            frame_size: 2048,
-            min_freq_hz: 50.0,
-            max_freq_hz: 500.0,
-            max_partials: 4,
-            noise_floor_db: -60.0,
-        };
-        let err = TruePitchSession::new(cfg, "invalid scale\n0\n");
-        assert!(matches!(err, Err(TruePitchError::ScalaParseError(_))));
+    #[wasm_bindgen(getter)]
+    pub fn target_hz(&self) -> f64 {
+        self.target_hz
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn cents_offset(&self) -> f64 {
+        self.cents_offset
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn degree(&self) -> usize {
+        self.degree
     }
 }

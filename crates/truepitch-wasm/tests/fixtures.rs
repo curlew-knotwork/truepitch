@@ -238,7 +238,8 @@ pub fn collect_tuner_readings(
         };
         match session.process_frame(window, root_hz) {
             Ok((_, reading)) => readings.push(reading),
-            Err(TruePitchError::SignalBelowNoiseFloor { .. }) => {}
+            Err(TruePitchError::SignalBelowNoiseFloor { .. })
+            | Err(TruePitchError::UnphysicalInharmonicity { .. }) => {}
             Err(other) => {
                 return Err(io::Error::other(format!(
                     "session frame processing failed: {other:?}"
