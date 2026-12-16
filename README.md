@@ -78,7 +78,7 @@ After the first load, a service worker keeps the app's files so it can start wit
 - The accuracy figures below come from synthetic signals. Real strings, real rooms and real microphones are not measured, apart from one recording, apparently a guitar low E.
 
 **Accuracy**
-- On clean synthetic strings from 82 to 440 Hz, the worst error was about 1.2 cents at 44.1 kHz and 1.75 cents at 48 kHz, with the app's frame size. Smaller frames are worse. The design target of 0.15 cents was not reached, and the reason is not known yet. [`SPEC.md`](SPEC.md) section 4.1 has the table.
+- On clean synthetic strings from 82 to 440 Hz, the worst error was about 1.2 cents at 44.1 kHz and 1.75 cents at 48 kHz, with the app's frame size. Smaller frames are worse. The initial design target of 0.15 cents (wild guess / stab in the dark) was not reached -- the reason is not studied or known yet. It feels better just to state what it has been able to achieve so far, and then iterate in future if needed. [`SPEC.md`](SPEC.md) section 4.1 has the table.
 - Pure tones and heavy noise are not measured.
 
 **What it cannot do**
