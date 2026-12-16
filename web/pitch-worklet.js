@@ -1,9 +1,8 @@
 // Must stay the first import so TextEncoder/TextDecoder exist in
 // AudioWorkletGlobalScope before pkg/truepitch_wasm.js evaluates.
 import "./worklet-polyfills.js";
-import init, { WasmPitchSession } from "./pkg/truepitch_wasm.js";
+import init, { FrameOutcome, WasmPitchSession } from "./pkg/truepitch_wasm.js";
 
-const NO_READING_ERRORS = ["InsufficientPartials", "UnphysicalInharmonicity"];
 const IDLE_HOP_THRESHOLD = 4;
 
 function errorText(err) {
@@ -141,8 +140,8 @@ class TruePitchWorkletProcessor extends AudioWorkletProcessor {
         this.samplesSinceHop = 0;
         const window = this._copyWindow();
         try {
-          const detected = this.session.process_frame(window, this.rootHz);
-          if (detected) {
+          const outcome = this.session.process_frame(window, this.rootHz);
+          if (outcome === FrameOutcome.Reading) {
             this.quietHops = 0;
             this.unstableHops = 0;
             this.idleState = null;
@@ -156,16 +155,14 @@ class TruePitchWorkletProcessor extends AudioWorkletProcessor {
               partialsUsed: this.session.partials_used,
               rmsDb: this.session.rms_db,
             });
-          } else {
+          } else if (outcome === FrameOutcome.Quiet) {
             this._emitIdle("quiet", this.session.rms_db);
+          } else {
+            this._emitIdle("unstable", null);
           }
         } catch (err) {
-          const text = errorText(err);
-          if (NO_READING_ERRORS.some((name) => text.startsWith(name))) {
-            this._emitIdle("unstable", null);
-          } else {
-            this.port.postMessage({ type: "error", message: text });
-          }
+          // A throw here is a real fault. Quiet and unstable frames are outcomes.
+          this.port.postMessage({ type: "error", message: errorText(err) });
         }
       }
     }

@@ -2,11 +2,7 @@
 // guarantees TextEncoder/TextDecoder exist before the wasm-bindgen glue runs
 // (AudioWorkletGlobalScope provides neither).
 import "./worklet-polyfills.js";
-import init, { WasmPitchSession } from "./pkg/truepitch_wasm.js";
-
-// Per-frame outcomes that simply mean "no usable pitch in this frame" (decaying
-// or noisy strings hit these constantly). They are not worth reporting.
-const NO_READING_ERRORS = ["InsufficientPartials", "UnphysicalInharmonicity"];
+import init, { FrameOutcome, WasmPitchSession } from "./pkg/truepitch_wasm.js";
 
 function errorText(err) {
   return err instanceof Error ? err.message : String(err);
@@ -105,21 +101,18 @@ class TruePitchWorkletProcessor extends AudioWorkletProcessor {
       if (this.samplesSinceHop >= this.hopSize) {
         this.samplesSinceHop = 0;
         const window = this._copyWindow();
-        let detected = false;
+        let outcome = FrameOutcome.Unstable;
         try {
-          detected = this.session.process_frame(window, this.rootHz);
+          outcome = this.session.process_frame(window, this.rootHz);
         } catch (err) {
           // An uncaught throw in process() permanently kills the processor.
-          const text = errorText(err);
-          if (!NO_READING_ERRORS.some((name) => text.startsWith(name))) {
-            this.port.postMessage({ type: "error", message: text });
-          }
+          // Quiet and unstable frames are outcomes, so a throw is a real fault.
+          this.port.postMessage({ type: "error", message: errorText(err) });
         }
 
-        if (detected) {
+        if (outcome === FrameOutcome.Reading) {
           this.port.postMessage({
             type: "reading",
-            hasReading: this.session.has_reading,
             f0Hz: this.session.f0_hz,
             inharmonicityB: this.session.inharmonicity_b,
             targetHz: this.session.target_hz,

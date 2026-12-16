@@ -1,4 +1,4 @@
-.PHONY: verify fixture fetch-fixture pkg web-pkg serve-harness serve-web
+.PHONY: verify fixture fetch-fixture pkg web-pkg serve-harness serve-web test-web
 
 SRC ?=
 OUT ?=
@@ -65,3 +65,7 @@ web-pkg:
 
 serve-web: web-pkg
 	python3 scripts/serve-harness.py --dir web
+
+# Runs the real wasm through the calls the worklet makes (needs Node 20+).
+test-web: web-pkg
+	node --test web/test/boundary.test.mjs

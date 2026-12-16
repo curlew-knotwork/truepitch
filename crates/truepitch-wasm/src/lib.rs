@@ -68,16 +68,56 @@ impl TruePitchSession {
     }
 }
 
+// `wasm_bindgen` expands an enum into code that compares floats. That code is
+// generated, so the lint is allowed for this module only.
+#[allow(clippy::float_cmp)]
+mod outcome {
+    use super::TruePitchError;
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen::prelude::*;
+
+    /// What one call to `process_frame` found.
+    ///
+    /// The first two outcomes are ordinary: a string that is decaying, or a room
+    /// that is quiet, produces them all the time. They are values, not errors, so
+    /// JavaScript never has to read an error message to tell them apart.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum FrameOutcome {
+        /// A pitch was found. Read it from the session's getters.
+        Reading,
+        /// The frame is below the noise floor.
+        Quiet,
+        /// There is sound, but no usable pitch in it: too few partials, or a fit
+        /// that is not physical.
+        Unstable,
+    }
+
+    impl FrameOutcome {
+        /// Maps the errors that just mean "no pitch this frame" to an outcome.
+        /// Any other error is a real fault and returns `None`.
+        pub fn from_error(err: &TruePitchError) -> Option<Self> {
+            match err {
+                TruePitchError::SignalBelowNoiseFloor { .. } => Some(Self::Quiet),
+                TruePitchError::InsufficientPartials { .. }
+                | TruePitchError::UnphysicalInharmonicity { .. } => Some(Self::Unstable),
+                _ => None,
+            }
+        }
+    }
+}
+
+pub use outcome::FrameOutcome;
+
 #[cfg(target_arch = "wasm32")]
 fn core_error_to_js(err: TruePitchError) -> JsValue {
-    JsValue::from_str(&format!("{err:?}"))
+    JsValue::from_str(&err.to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen]
 pub struct WasmPitchSession {
     session: TruePitchSession,
-    has_reading: bool,
     f0_hz: f64,
     inharmonicity_b: f64,
     target_hz: f64,
@@ -111,7 +151,6 @@ impl WasmPitchSession {
         let session = TruePitchSession::new(config, scl_contents).map_err(core_error_to_js)?;
         Ok(Self {
             session,
-            has_reading: false,
             f0_hz: 0.0,
             inharmonicity_b: 0.0,
             target_hz: 0.0,
@@ -122,10 +161,17 @@ impl WasmPitchSession {
         })
     }
 
-    /// Processes `samples` directly without copying into a secondary frame buffer.
-    /// Returns `Ok(true)` when a reading was detected, or `Ok(false)` without
-    /// allocating when below the noise floor.
-    pub fn process_frame(&mut self, samples: &[f64], root_hz: f64) -> Result<bool, JsValue> {
+    /// Analyses `samples` in place, without copying them.
+    ///
+    /// Returns [`FrameOutcome::Reading`] when a pitch was found; the getters
+    /// then hold it. `Quiet` and `Unstable` mean no pitch this frame, and are
+    /// not errors. Throws only for a real fault, such as a wrong frame length,
+    /// with a readable message.
+    pub fn process_frame(
+        &mut self,
+        samples: &[f64],
+        root_hz: f64,
+    ) -> Result<FrameOutcome, JsValue> {
         match self.session.process_frame(samples, root_hz) {
             Ok((analysis, reading)) => {
                 self.f0_hz = reading.f0_hz;
@@ -135,21 +181,19 @@ impl WasmPitchSession {
                 self.degree = reading.degree;
                 self.partials_used = analysis.partial_count;
                 self.rms_db = analysis.rms_db;
-                self.has_reading = true;
-                Ok(true)
+                Ok(FrameOutcome::Reading)
             }
-            Err(TruePitchError::SignalBelowNoiseFloor { rms_db, .. }) => {
-                self.rms_db = rms_db;
+            Err(err) => {
+                let Some(outcome) = FrameOutcome::from_error(&err) else {
+                    return Err(core_error_to_js(err));
+                };
                 self.partials_used = 0;
-                Ok(false)
+                if let TruePitchError::SignalBelowNoiseFloor { rms_db, .. } = err {
+                    self.rms_db = rms_db;
+                }
+                Ok(outcome)
             }
-            Err(err) => Err(core_error_to_js(err)),
         }
-    }
-
-    #[wasm_bindgen(getter)]
-    pub fn has_reading(&self) -> bool {
-        self.has_reading
     }
 
     #[wasm_bindgen(getter)]
@@ -185,5 +229,46 @@ impl WasmPitchSession {
     #[wasm_bindgen(getter)]
     pub fn rms_db(&self) -> f64 {
         self.rms_db
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quiet_and_unstable_frames_are_outcomes_not_faults() {
+        let quiet = TruePitchError::SignalBelowNoiseFloor {
+            rms_db: -80.0,
+            floor_db: -65.0,
+        };
+        let few = TruePitchError::InsufficientPartials {
+            found: 1,
+            required: 3,
+        };
+        let unphysical = TruePitchError::UnphysicalInharmonicity { b: 0.5 };
+        assert_eq!(FrameOutcome::from_error(&quiet), Some(FrameOutcome::Quiet));
+        assert_eq!(FrameOutcome::from_error(&few), Some(FrameOutcome::Unstable));
+        assert_eq!(
+            FrameOutcome::from_error(&unphysical),
+            Some(FrameOutcome::Unstable)
+        );
+    }
+
+    #[test]
+    fn real_faults_are_not_outcomes() {
+        let faults = [
+            TruePitchError::NonFiniteInput,
+            TruePitchError::FrameLengthMismatch {
+                expected: 16384,
+                actual: 128,
+            },
+            TruePitchError::InvalidArgument("root_hz must be finite and greater than 0.0"),
+            TruePitchError::InvalidConfig("frame_size"),
+            TruePitchError::ScalaParseError("bad"),
+        ];
+        for fault in faults {
+            assert_eq!(FrameOutcome::from_error(&fault), None, "{fault}");
+        }
     }
 }
