@@ -10,6 +10,8 @@ A stiff string does not vibrate in exact multiples of its pitch. Its overtones c
 
 TruePitch measures several overtones in each note, fits the string's stiffness curve (the inharmonicity coefficient `B`), and works back to the pitch the string would have with no stiffness. It then compares that pitch with the nearest degree of the scale you chose.
 
+New to cents, inharmonicity or Scala files? [`BACKGROUND.md`](BACKGROUND.md) explains the terms and points to further reading.
+
 Tools exist that measure inharmonicity (mostly for pianos) and tools that design Scala scales. TruePitch puts both in an offline browser tuner that listens to a live string. It is also meant to be a small, readable example of real-time DSP in Rust and WebAssembly.
 
 ## Try it
@@ -163,6 +165,7 @@ Fed a synthetic 110 Hz string with `B = 0.0004`, this prints `110.06 Hz, degree 
 | `web/` | The offline PWA and its `AudioWorklet`. |
 | `web-harness/` | A page that plays a WAV file through the same worklet, for testing without a microphone. |
 | `scripts/` | Helpers for the Makefile: local server, WAV conversion, verification. |
+| [`BACKGROUND.md`](BACKGROUND.md) | Terms, concepts and references for newcomers to tuning and string acoustics. |
 | [`SPEC.md`](SPEC.md) | How the code behaves, including measured accuracy. |
 | [`BACKLOG.md`](BACKLOG.md) | What is done and what is next. |
 | [`TESTING.md`](TESTING.md) | Where the tests are and how to test with a recording. |
