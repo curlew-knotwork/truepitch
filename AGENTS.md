@@ -11,10 +11,12 @@ Run before committing code changes:
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo check -p truepitch-wasm --target wasm32-unknown-unknown`
 
+When a change touches `web/` or the wasm boundary, also run `make test-web` (needs `wasm-bindgen` and Node 20+).
+
 ## 3. Engineering Rules
 - **Workspace Clippy lints:** Set `unwrap_used = "deny"`, `expect_used = "deny"`, `panic = "deny"`, `todo = "deny"`, and `unreachable = "deny"` in `[workspace.lints.clippy]`.
-- **Typed domain errors:** Fallible public functions in `truepitch-core` return `Result<T, TruePitchError>` (aligning any doc references to the canonical error enum in `crates/truepitch-core/src/lib.rs`) where it implements `std::error::Error` and `std::fmt::Display`. Document `Err` cases in doc comments.
-- **Zero-allocation frame path:** Frame-processing entry points take caller-owned input slices and pre-allocated state/scratch buffers with no heap allocations during frame analysis (verified via test once implemented).
+- **Typed domain errors:** Fallible public functions in `truepitch-core` return `Result<T, TruePitchError>` (aligning any doc references to the canonical error enum in `crates/truepitch-core/src/error.rs`) where it implements `std::error::Error` and `std::fmt::Display`. Document `Err` cases in doc comments.
+- **Zero-allocation frame path:** Frame-processing entry points take caller-owned input slices and pre-allocated state/scratch buffers with no heap allocations during frame analysis (verified by `crates/truepitch-core/tests/zero_alloc.rs`).
 - **Concrete numeric types:** Keep numeric sample, frequency (`Hz`), cents, ratio, and inharmonicity `B` types aligned across `SPEC.md` and `truepitch-core` (`f64` across DSP/frequency math, and matching sample slice types to `DspAnalyzer` / `SPEC.md`). Avoid generic float traits unless required by `SPEC.md`.
 - **Approved dependencies:** Add new crates to `Cargo.toml` only when called for in `SPEC.md` or `BACKLOG.md`.
 
