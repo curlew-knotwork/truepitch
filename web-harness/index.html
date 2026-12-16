@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>TruePitch Wasm AudioWorklet Harness</title>
+  </head>
+  <body>
+    <button id="run-btn" type="button">Run WAV Fixture</button>
+    <button id="stop-btn" type="button" disabled>Stop</button>
+    <pre id="out"></pre>
+    <script type="module">
+      import { startFixtureHarness } from "./main.js";
+
+      const runBtn = document.getElementById("run-btn");
+      const stopBtn = document.getElementById("stop-btn");
+      const out = document.getElementById("out");
+      let activeHarness = null;
+
+      runBtn.addEventListener("click", async () => {
+        if (activeHarness) {
+          await activeHarness.stop();
+          activeHarness = null;
+        }
+        runBtn.disabled = true;
+        stopBtn.disabled = false;
+        out.textContent = "Compiling Wasm & starting worklet...\n";
+
+        try {
+          activeHarness = await startFixtureHarness({
+            onReading: (r) => {
+              out.textContent +=
+                `f0=${r.f0Hz.toFixed(2)} Hz | B=${r.inharmonicityB.toExponential(3)} | ` +
+                `target=${r.targetHz.toFixed(2)} Hz | cents=${r.centsOffset.toFixed(1)} | ` +
+                `deg=${r.degree}\n`;
+            },
+            onError: (err) => {
+              out.textContent += `Error: ${err.message}\n`;
+            },
+          });
+        } catch (err) {
+          out.textContent += `Startup error: ${err.message}\n`;
+          runBtn.disabled = false;
+          stopBtn.disabled = true;
+        }
+      });
+
+      stopBtn.addEventListener("click", async () => {
+        if (activeHarness) {
+          await activeHarness.stop();
+          activeHarness = null;
+        }
+        runBtn.disabled = false;
+        stopBtn.disabled = true;
+        out.textContent += "Stopped.\n";
+      });
+    </script>
+  </body>
+</html>
