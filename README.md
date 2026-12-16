@@ -46,11 +46,13 @@ Ensure your environment includes the following tools before running make targets
 
 ## Makefile Targets
 
+```
 make verify
 make fixture SRC=path/to/audio.mp3 [OUT=./test.wav] [SR=48000]
 make fetch-fixture URL=https://example.com/audio.mp3 [OUT=./test.wav] [SR=48000]
 make pkg
 make serve-harness
+```
 
 ## Browser AudioWorklet Harness
 
