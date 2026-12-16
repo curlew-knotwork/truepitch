@@ -5,7 +5,7 @@
 TruePitch is a local-first acoustic string-inharmonicity analyzer and microtonal temperament tuner built in Rust and WebAssembly (`truepitch-core` and `truepitch-wasm`).
 
 ### In Scope (v1.0)
-* Fundamental frequency ($f_0$) estimation for monophonic plucked or struck acoustic strings (guitar, mandolin, piano, bouzouki, harp) from mono `f32` PCM frames.
+* Fundamental frequency ($f_0$) estimation for monophonic plucked or struck acoustic strings (guitar, mandolin, piano, bouzouki, harp) from mono `f64` PCM frames. The browser delivers `f32` samples; the worklet widens them to `f64` when it copies them into its ring buffer.
 * Harmonic partial peak extraction ($n = 1 \dots N$) and inharmonicity coefficient ($B$) estimation via weighted linear regression of $(f_n / n)^2$ against $n^2$.
 * Scala (`.scl`) temperament parsing and pitch-target evaluation, comparing measured frequencies and partials against scale degrees with cents-space period folding.
 * Zero-allocation real-time frame analysis on the hot path in `truepitch-core`, exposed through `truepitch-wasm` to an offline-first PWA (`AudioWorklet` + partial/inharmonicity/cents display).
@@ -43,11 +43,12 @@ with:
 * $b = f_0^2 B$
 
 Estimation rules:
-* Require at least 3 valid detected partials above the configured noise floor.
-* Solve weighted linear least squares (weights = partial peak linear magnitude) to obtain intercept $a$ and slope $b$.
-* If $a \le 0$ or $b < -10^{-9}$, return `TruePitchError::UnphysicalInharmonicity { b }`.
-* If $-10^{-9} \le b < 0$, clamp $b$ to `0.0` (numerical noise floor around zero stiffness); otherwise set $b$ to the fitted value.
+* Require at least 3 partials with distinct harmonic numbers, each with a finite, positive frequency and amplitude. Fewer returns `InsufficientPartials`.
+* Solve weighted linear least squares (weights = squared partial peak amplitude) to obtain intercept $a$ and slope $b$.
+* If $a \le 0$, return `UnphysicalInharmonicity { b: NaN }`: there is no meaningful $B$ to report.
 * Recover $f_0 = \sqrt{a}$ and $B = b / a$.
+* If $B$ is outside $[-10^{-4},\ 0.05]$, return `UnphysicalInharmonicity { b }` with the fitted $B$.
+* If $-10^{-4} \le B < 0$, clamp $B$ to `0.0` (numerical jitter around zero stiffness).
 
 ### 2.3 Cents Deviation
 For positive finite measured frequency $f_{\text{meas}}$ and target frequency $f_{\text{target}}$, signed deviation in cents is:
@@ -66,7 +67,7 @@ $$\Delta c = 1200 \cdot \log_2\!\left(\frac{f_{\text{meas}}}{f_{\text{target}}}\
   * Token containing `/`: parsed as positive integers $p / q$ (single `/`, $p > 0$, $q > 0$, $p > q$), ratio $r = p / q$.
   * Plain integer token (no `.` or `/`): parsed as integer $n > 1$, ratio $r = n / 1$.
   * Every ratio must be finite, strictly greater than `1.0`, and strictly ascending (`ratio > prev_ratio`).
-* **Period Folding & Matching:** The final ratio defines the scale's period (`period_ratio`). `evaluate(freq_hz, root_hz)` validates finite positive inputs, folds $\log_2$ pitch distance in cents across `period_ratio`, finds the nearest scale degree (including octave wrap to degree `0`), and returns `ScaleMatch { degree, target_hz, cents_offset }`.
+* **Period Folding & Matching:** The final ratio defines the scale's period (`period_ratio`). It is degree `0` of the next period, not a degree of its own, so `degree < num_notes` always holds. `evaluate(freq_hz, root_hz)` returns `InvalidArgument` unless both inputs are finite and positive. It folds $\log_2$ pitch distance in cents across `period_ratio`, finds the nearest of the root, the first $N-1$ ratios and the next period's root, and returns `ScaleMatch { degree, target_hz, cents_offset }`. A pitch a few cents flat of the period is therefore degree `0` with a negative offset, never degree $N$.
 
 ### 2.5 Spectral Peak and $f_0$ Seed Estimation
 1. **Window & FFT:** Apply a periodic Hann window to the `frame_size` input samples and compute the real-to-complex FFT magnitude spectrum ($\Delta f_{\text{bin}} = f_s / N_{\text{frame}}$).
@@ -78,13 +79,14 @@ $$\Delta c = 1200 \cdot \log_2\!\left(\frac{f_{\text{meas}}}{f_{\text{target}}}\
 
 ## 3. Core Types & Public Contracts (`crates/truepitch-core`)
 
-### 3.1 Dependencies
+### 3.1 Layout and Dependencies
+* `truepitch-core` is split by job: `error.rs` (`TruePitchError`), `config.rs` (`AnalyzerConfig`), `scala.rs` (`ScalaScale`, `ScaleMatch`) and `dsp.rs` (the analyzer). `lib.rs` re-exports the public names, so callers import everything from the crate root.
 * `truepitch-core` keeps `#![forbid(unsafe_code)]` and avoids heavy error-derivation crates, implementing `std::fmt::Display` and `std::error::Error` directly on `TruePitchError`.
 * **TP-01–TP-03:** Zero external runtime dependencies in `truepitch-core`.
 * **TP-04+:** `rustfft` is introduced for FFT execution with plans and scratch/work buffers pre-allocated outside the hot per-frame loop so frame processing allocates zero heap memory.
 
 ### 3.2 Locked Types (TP-02 & TP-03)
-* **`TruePitchError` (`#[non_exhaustive]`):** Concrete error enum covering configuration errors (`InvalidConfig`), input/frame/SNR/partial/inharmonicity errors (`NonFiniteInput`, `FrameLengthMismatch`, `SignalBelowNoiseFloor`, `InsufficientPartials`, `UnphysicalInharmonicity`), and Scala errors (`ScalaParseError`).
+* **`TruePitchError` (`#[non_exhaustive]`):** Concrete error enum. `InvalidConfig(&'static str)` is a bad `AnalyzerConfig` field; `InvalidArgument(&'static str)` is a bad function argument, such as a non-positive `root_hz`. The per-frame errors are `NonFiniteInput`, `FrameLengthMismatch { expected, actual }`, `SignalBelowNoiseFloor { rms_db, floor_db }`, `InsufficientPartials { found, required }` and `UnphysicalInharmonicity { b }`. `ScalaParseError(&'static str)` is malformed `.scl` text. No variant owns heap data, so building one never allocates.
 * **`AnalyzerConfig`:** `Copy` struct with `pub` fields (`sample_rate_hz`, `frame_size`, `min_freq_hz`, `max_freq_hz`, `max_partials`, `noise_floor_db`), `Default`, and `validate(&self) -> Result<(), TruePitchError>` enforcing hard physical/domain bounds:
   * `sample_rate_hz`: finite in `[8000.0, 192000.0]`
   * `frame_size`: power of two in `[256, 16384]`
@@ -93,7 +95,7 @@ $$\Delta c = 1200 \cdot \log_2\!\left(\frac{f_{\text{meas}}}{f_{\text{target}}}\
   * `max_partials`: in `[3, 16]`
   * `noise_floor_db`: finite and `< 0.0`
   * Sub-bin and near-Nyquist signal behavior is handled in DSP stages rather than config validation.
-* **`ScalaScale` & `ScaleMatch`:** `ScalaScale::parse(&str) -> Result<ScalaScale, TruePitchError>`, `description(&self) -> &str`, `num_notes(&self) -> usize`, `period_ratio(&self) -> f64`, and `evaluate(&self, freq_hz: f64, root_hz: f64) -> Result<ScaleMatch, TruePitchError>` returning `ScaleMatch { degree, target_hz, cents_offset }`.
+* **`ScalaScale` & `ScaleMatch`:** `ScalaScale::parse(&str) -> Result<ScalaScale, TruePitchError>`, `description(&self) -> &str`, `num_notes(&self) -> usize`, `period_ratio(&self) -> f64`, and `evaluate(&self, freq_hz: f64, root_hz: f64) -> Result<ScaleMatch, TruePitchError>` returning `ScaleMatch { degree, target_hz, cents_offset }`. `parse` fails with `ScalaParseError`; `evaluate` fails with `InvalidArgument` (section 2.4).
 
 ---
 
@@ -106,6 +108,8 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check -p truepitch-wasm --target wasm32-unknown-unknown
 ```
+
+The wasm boundary is also tested from JavaScript with `make test-web` (Node 20+ and `wasm-bindgen`; see section 6). It is not one of the three gates.
 
 ### 4.1 Measured Accuracy
 
@@ -134,6 +138,7 @@ Not measured: pure tones, real instrument recordings, and heavy noise. The 0.15-
 - `DspAnalyzer`: holds `AnalyzerConfig`, `Arc<dyn Fft<f64>>`, `df_hz: f64`, `coherent_norm: f64`, and pre-allocated buffers (`window`, `fft_buffer`, `fft_scratch`, `magnitude_spectrum`).
 - `DspAnalyzer::new(config: AnalyzerConfig) -> Result<Self, TruePitchError>` validates `config`, plans the forward `f64` FFT once, computes the periodic Hann window and normalization constant, and pre-allocates all scratch/spectral buffers.
 - `DspAnalyzer::extract_partials(&mut self, samples: &[f64], partials_out: &mut [PartialPeak]) -> Result<FrameAnalysis, TruePitchError>` performs **zero heap allocations** and uses no `unsafe`, `unwrap`/`expect`/`panic!`, or unchecked slice indexing.
+- `crates/truepitch-core/tests/zero_alloc.rs` checks this by counting allocator calls around `analyze_frame`, `analyze_and_tune` and `ScalaScale::evaluate`, including the error path of `evaluate`. The counting allocator needs `unsafe`, which is why it lives in an integration test and not in the crate.
 
 ### 5.2 Deterministic Validation & Execution Order
 1. **Slice lengths:** Return `Err(TruePitchError::FrameLengthMismatch)` if `samples.len() != config.frame_size` or `partials_out.len() < config.max_partials`.
@@ -142,6 +147,21 @@ Not measured: pure tones, real instrument recordings, and heavy noise. The 0.15-
 4. **Log-HPS $f_0$ seed:** Evaluates candidate fundamental bins in `[ceil(min_freq_hz / df), floor(max_freq_hz / df)]` clamped to `[1, N/2 - 1]`. Uses up to `h_cap = config.max_partials.min(6)` harmonics with `H_k = min(h_cap, ((N/2 - 1) / k))` (requiring `H_k >= 2`) and the `1/h`-weighted mean log score `sum_{h=1..=H_k} (1/h) * ln(mag[h * k] + 1e-6) / sum_{h=1..=H_k} (1/h)`. Refines best bin with 3-point parabolic interpolation on linear magnitudes (`delta` clamped to `[-0.5, 0.5]`) and checks `f0_seed_hz` lies within `[config.min_freq_hz, config.max_freq_hz]`; otherwise returns `Err(TruePitchError::InsufficientPartials)`.
    - **4a. Alias guard:** Applies section 2.5 item 3 to the seed, using the `peak_threshold` defined in step 5, before partials are extracted. Performs no heap allocation.
 5. **Partial peak extraction:** Computes mean interior magnitude `mean_mag` and sets `peak_threshold = (2.0 * mean_mag).max(f64::MIN_POSITIVE)`. For each harmonic `h` in `1..=config.max_partials` with `h * f0_seed_hz < 0.5 * sample_rate_hz - df_hz`, searches `[k_start, k_end]` with half-width `max(2, round(0.03 * f_pred / df_hz))` for local maxima (`mag[k] >= mag[k - 1]` and `mag[k] >= mag[k + 1]`) meeting `peak_threshold`, keeping the strongest. Refines each matched peak with 3-point parabolic interpolation (falling back to `delta = 0.0` unless concave-down `alpha - 2.0 * beta + gamma < -1e-15 * beta`). Requires `partial_count >= 3` (else `Err(TruePitchError::InsufficientPartials)`).
+
+---
+
+## 6. WebAssembly Boundary (`crates/truepitch-wasm`)
+
+`WasmPitchSession` wraps `TruePitchSession` for JavaScript. It holds no DSP or scale math.
+
+* **Constructor:** `new WasmPitchSession(sample_rate_hz, frame_size, min_freq_hz, max_freq_hz, max_partials, noise_floor_db, scl_contents)` throws for an invalid configuration or `.scl` text.
+* **`process_frame(samples: Float64Array, root_hz) -> FrameOutcome`** returns one of:
+  * `Reading`: a pitch was found. The getters `f0_hz`, `inharmonicity_b`, `target_hz`, `cents_offset`, `degree`, `partials_used` and `rms_db` hold it.
+  * `Quiet`: the frame is below the noise floor (`SignalBelowNoiseFloor`). `rms_db` is updated and `partials_used` is `0`.
+  * `Unstable`: there is sound but no usable pitch (`InsufficientPartials` or `UnphysicalInharmonicity`). `partials_used` is `0`.
+* **Quiet and unstable frames are return values, not exceptions.** Decaying strings and silent rooms produce them constantly. Any other error (wrong frame length, non-finite samples, bad `root_hz`) throws the error's `Display` text, for example `invalid argument: root_hz must be finite and greater than 0.0`. That text is for people; JavaScript must not branch on it.
+* **The getters keep the last reading** until the next `Reading` replaces it. Check the outcome before using them.
+* The mapping from error to outcome is `FrameOutcome::from_error`. `web/test/boundary.test.mjs` drives the compiled wasm through these calls; run it with `make test-web`.
 
 ---
 
@@ -184,4 +204,4 @@ Not measured: pure tones, real instrument recordings, and heavy noise. The 0.15-
 ### TP-06 — Unified Tuner Pitch Evaluation & Session Host (`ScalaScale` / `TruePitchSession`)
 - **Pitch Mapping (`evaluate_tuner`):** Validates finite inputs (`estimate.f0_hz`, `estimate.inharmonicity_b`, `root_hz`) and delegates scale evaluation to `ScalaScale::evaluate(estimate.f0_hz, root_hz)`, returning a `Copy` `TunerReading { f0_hz, inharmonicity_b, partials_used, degree, target_hz, cents_offset }`.
 - **Combined DSP + Scale Path (`DspAnalyzer::analyze_and_tune`):** Runs `analyze_frame` and `evaluate_tuner` with zero heap allocations on the per-frame path.
-- **Session Wrapper (`TruePitchSession`):** Pre-allocates `partials_buf` once at construction alongside `DspAnalyzer` and `ScalaScale`, supporting `set_scale`, `evaluate_estimate`, and zero-allocation `process_frame` under `#![forbid(unsafe_code)]`.
+- **Session Wrapper (`TruePitchSession`, in `truepitch-wasm`):** `new(config, scl_contents)` builds the `DspAnalyzer`, parses the scale and allocates the partials scratch buffer once. `process_frame(samples, root_hz)` returns `(FrameAnalysis, TunerReading)` without allocating. A different scale or configuration needs a new session.
