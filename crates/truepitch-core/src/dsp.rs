@@ -6,7 +6,9 @@ use rustfft::{num_complex::Complex, Fft, FftPlanner};
 use crate::{AnalyzerConfig, ScalaScale, ScaleMatch, TruePitchError};
 
 const HPS_MAX_HARMONICS: usize = 6;
-const HPS_EPSILON: f64 = 1e-12;
+/// Added to every magnitude before `ln`, so an empty bin scores a large
+/// negative number instead of `-inf`.
+const HPS_MAG_FLOOR: f64 = 1e-6;
 const PARTIAL_WINDOW_FRACTION: f64 = 0.03;
 const PARTIAL_MIN_HALF_BINS: usize = 2;
 const MIN_VALID_PARTIALS: usize = 3;
@@ -369,8 +371,7 @@ impl DspAnalyzer {
                 };
                 let h_f64 = usize_to_f64(h)?;
                 let weight = 1.0 / h_f64;
-                let floor = HPS_EPSILON.max(1e-6);
-                let term = (mag + floor).ln();
+                let term = (mag + HPS_MAG_FLOOR).ln();
                 if !term.is_finite() {
                     valid = false;
                     break;
@@ -510,8 +511,17 @@ impl DspAnalyzer {
         ))
     }
 
-    /// Guards against octave (`2x`/`4x`) and fifth (`1.5x`/`3x`) aliases when
-    /// low-frequency fundamentals (`< 100 Hz`) are attenuated by a microphone.
+    /// Corrects a seed that landed on an alias of the true fundamental.
+    ///
+    /// A weak fundamental (a small guitar body or microphone barely carries
+    /// the lowest notes) lets the upper partials win the HPS vote, so the seed
+    /// comes out an octave (`2x`, `4x`) or a fifth (`1.5x`, `3x`) too high.
+    /// There is no frequency limit: any note with a weak fundamental is fixed.
+    ///
+    /// Each pass tries the divisors in order and takes the first candidate
+    /// that explains the spectrum at least as well as the current seed, and
+    /// does so with partials the current seed cannot account for. Two passes
+    /// cover the worst case (`4x` is `2x` of `2x`).
     fn disambiguate_f0_seed(
         &self,
         initial_seed_hz: f64,

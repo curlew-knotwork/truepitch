@@ -8,9 +8,11 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::f64::consts::PI;
 
-use truepitch_core::{AnalyzerConfig, DspAnalyzer, PartialPeak};
+mod common;
+
+use common::{empty_partials, fill_stiff_string};
+use truepitch_core::{AnalyzerConfig, DspAnalyzer};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -60,28 +62,6 @@ fn count_events<T>(f: impl FnOnce() -> T) -> (T, usize) {
     (out, after.saturating_sub(before))
 }
 
-/// Stiff-string signal `f_n = n * f0 * sqrt(1 + B n^2)`; `amps[n - 1]` is the
-/// amplitude of partial `n`.
-fn fill_stiff_string(
-    out: &mut [f64],
-    sample_rate_hz: f64,
-    f0_hz: f64,
-    b: f64,
-    amps: &[f64],
-) -> TestResult {
-    for (n, sample) in out.iter_mut().enumerate() {
-        let t = f64::from(u32::try_from(n)?) / sample_rate_hz;
-        let mut acc = 0.0_f64;
-        for (idx, &amp) in amps.iter().enumerate() {
-            let h = f64::from(u32::try_from(idx.saturating_add(1))?);
-            let fh = f0_hz * h * (1.0 + b * h * h).sqrt();
-            acc += amp * (2.0 * PI * fh * t).sin();
-        }
-        *sample = acc;
-    }
-    Ok(())
-}
-
 fn low_string_config() -> AnalyzerConfig {
     AnalyzerConfig {
         sample_rate_hz: 48000.0,
@@ -91,17 +71,6 @@ fn low_string_config() -> AnalyzerConfig {
         max_partials: 8,
         noise_floor_db: -65.0,
     }
-}
-
-fn empty_partials(len: usize) -> Vec<PartialPeak> {
-    vec![
-        PartialPeak {
-            harmonic_number: 0,
-            frequency_hz: 0.0,
-            amplitude: 0.0,
-        };
-        len
-    ]
 }
 
 /// Analyses one weak-fundamental frame and asserts that `f0` is recovered and
