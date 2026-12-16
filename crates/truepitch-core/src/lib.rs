@@ -4,7 +4,10 @@ use std::error::Error;
 use std::fmt;
 
 mod dsp;
-pub use dsp::{DspAnalyzer, FrameAnalysis, InharmonicityEstimate, PartialPeak, TunerReading, estimate_inharmonicity, evaluate_tuner};
+pub use dsp::{
+    estimate_inharmonicity, evaluate_tuner, DspAnalyzer, FrameAnalysis, InharmonicityEstimate,
+    PartialPeak, TunerReading,
+};
 
 const DEFAULT_SAMPLE_RATE_HZ: f64 = 48_000.0;
 const DEFAULT_FRAME_SIZE: usize = 4_096;
@@ -219,9 +222,7 @@ fn parse_pitch_token(token: &str) -> Result<f64, TruePitchError> {
 
         let ratio = (num as f64) / (den as f64);
         if !ratio.is_finite() || ratio <= 1.0 {
-            return Err(TruePitchError::ScalaParseError(
-                "ratio evaluation invalid",
-            ));
+            return Err(TruePitchError::ScalaParseError("ratio evaluation invalid"));
         }
         Ok(ratio)
     } else {

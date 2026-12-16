@@ -45,12 +45,12 @@ fn read_u16_le_at(buf: &[u8], offset: usize) -> io::Result<u16> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "short WAV fmt field"))?;
     let (bytes, _) = slice.split_at(2);
     Ok(u16::from_le_bytes([
-        *bytes.first().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "missing byte 0")
-        })?,
-        *bytes.get(1).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "missing byte 1")
-        })?,
+        *bytes
+            .first()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing byte 0"))?,
+        *bytes
+            .get(1)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing byte 1"))?,
     ]))
 }
 
@@ -60,18 +60,14 @@ fn read_u32_le_at(buf: &[u8], offset: usize) -> io::Result<u32> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "short WAV fmt field"))?;
     let (b01, b23) = slice.split_at(2);
     Ok(u32::from_le_bytes([
-        *b01.first().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "missing byte 0")
-        })?,
-        *b01.get(1).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "missing byte 1")
-        })?,
-        *b23.first().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "missing byte 2")
-        })?,
-        *b23.get(1).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "missing byte 3")
-        })?,
+        *b01.first()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing byte 0"))?,
+        *b01.get(1)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing byte 1"))?,
+        *b23.first()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing byte 2"))?,
+        *b23.get(1)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing byte 3"))?,
     ]))
 }
 
@@ -100,8 +96,7 @@ fn decode_pcm_samples(raw: &[u8], bits_per_sample: u16) -> io::Result<Vec<f64>> 
             .iter()
             .map(|c| {
                 // Sign-extend 24-bit little-endian signed integer into i32.
-                let unsigned =
-                    u32::from(c[0]) | (u32::from(c[1]) << 8) | (u32::from(c[2]) << 16);
+                let unsigned = u32::from(c[0]) | (u32::from(c[1]) << 8) | (u32::from(c[2]) << 16);
                 let signed = ((unsigned << 8).cast_signed()) >> 8;
                 f64::from(signed) / 8_388_608.0
             })
@@ -195,15 +190,12 @@ pub fn read_mono_pcm_wav<R: Read>(reader: &mut R) -> io::Result<WavPcm> {
         }
     }
 
-    let sample_rate = fmt_sample_rate.ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidData, "missing WAV fmt chunk")
-    })?;
-    let bits_per_sample = fmt_bits_per_sample.ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidData, "missing WAV bit depth")
-    })?;
-    let raw = data_bytes.ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidData, "missing WAV data chunk")
-    })?;
+    let sample_rate = fmt_sample_rate
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing WAV fmt chunk"))?;
+    let bits_per_sample = fmt_bits_per_sample
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing WAV bit depth"))?;
+    let raw = data_bytes
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing WAV data chunk"))?;
 
     let samples = decode_pcm_samples(&raw, bits_per_sample)?;
 
