@@ -10,7 +10,7 @@ version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/curlew-knotwork/truepitch"
-keywords = ["pitch", "tuner", "inharmonicity", "scala", "wasm"]
+keywords = ["pitch", "tuner", "inharmonicity", "scala", "microtonal"]
 categories = ["multimedia::audio", "science", "wasm"]
 
 [workspace.dependencies]
