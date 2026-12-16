@@ -1,5 +1,14 @@
 #![forbid(unsafe_code)]
 
+//! Browser bindings for `truepitch-core`.
+//!
+//! `TruePitchSession` is the plain Rust session: one analyzer, one scale and
+//! one reusable partials buffer. `WasmPitchSession` wraps it for JavaScript
+//! (wasm32 only) and keeps the last reading in plain fields, because
+//! `wasm-bindgen` cannot return a struct without allocating per frame.
+//!
+//! No DSP or scale maths lives here.
+
 use truepitch_core::{
     AnalyzerConfig, DspAnalyzer, FrameAnalysis, PartialPeak, ScalaScale, TruePitchError,
     TunerReading,
@@ -8,36 +17,27 @@ use truepitch_core::{
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
-/// Outcome of processing one audio frame without allocating on below-noise-floor.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FrameStatus {
-    /// A valid pitch and scale reading was produced and stored.
-    Detected,
-    /// Input signal fell below the configured noise floor; no reading emitted.
-    BelowNoiseFloor,
-}
-
-/// Thin session wrapper around `DspAnalyzer` and `ScalaScale`.
+/// An analyzer, a scale and the buffers they share, ready to process frames.
 ///
-/// Delegates windowing and DSP directly to `DspAnalyzer` without allocating a
-/// secondary frame buffer or partial-peak scratch buffer per frame.
+/// Everything is allocated in [`TruePitchSession::new`]; `process_frame` does
+/// not allocate.
 pub struct TruePitchSession {
     analyzer: DspAnalyzer,
     scale: ScalaScale,
     partials_scratch: Vec<PartialPeak>,
-    latest: Option<TunerReading>,
-    latest_analysis: Option<FrameAnalysis>,
 }
 
-pub type PitchSession = TruePitchSession;
-
 impl TruePitchSession {
-    /// Constructs a session from an `AnalyzerConfig` and `.scl` scale definition.
+    /// Builds a session from an analyzer configuration and the text of a
+    /// Scala `.scl` file.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidConfig` if `config` is out of range, `ScalaParseError` if
+    /// `scl_contents` is not a valid scale.
     pub fn new(config: AnalyzerConfig, scl_contents: &str) -> Result<Self, TruePitchError> {
-        config.validate()?;
-        let peak_cap = config.max_partials.max(1);
-        let scale = ScalaScale::parse(scl_contents)?;
         let analyzer = DspAnalyzer::new(config)?;
+        let scale = ScalaScale::parse(scl_contents)?;
         let empty_peak = PartialPeak {
             harmonic_number: 0,
             frequency_hz: 0.0,
@@ -46,50 +46,25 @@ impl TruePitchSession {
         Ok(Self {
             analyzer,
             scale,
-            partials_scratch: vec![empty_peak; peak_cap],
-            latest: None,
-            latest_analysis: None,
+            partials_scratch: vec![empty_peak; config.max_partials],
         })
     }
 
-    /// Processes `samples` directly in `DspAnalyzer` and returns `(FrameAnalysis, TunerReading)`.
+    /// Analyses one frame of `frame_size` samples and matches its pitch
+    /// against the scale, with `root_hz` as degree 0.
+    ///
+    /// # Errors
+    ///
+    /// Any error from `DspAnalyzer::analyze_and_tune`. A quiet frame is
+    /// `SignalBelowNoiseFloor`, which callers should treat as silence rather
+    /// than failure.
     pub fn process_frame(
         &mut self,
         samples: &[f64],
         root_hz: f64,
     ) -> Result<(FrameAnalysis, TunerReading), TruePitchError> {
-        let (analysis, reading) = self.analyzer.analyze_and_tune(
-            samples,
-            &mut self.partials_scratch,
-            &self.scale,
-            root_hz,
-        )?;
-        self.latest = Some(reading);
-        self.latest_analysis = Some(analysis);
-        Ok((analysis, reading))
-    }
-
-    /// Processes `samples` without allocating on `SignalBelowNoiseFloor`.
-    pub fn try_process_frame(
-        &mut self,
-        samples: &[f64],
-        root_hz: f64,
-    ) -> Result<FrameStatus, TruePitchError> {
-        match self.process_frame(samples, root_hz) {
-            Ok(_) => Ok(FrameStatus::Detected),
-            Err(TruePitchError::SignalBelowNoiseFloor { .. }) => Ok(FrameStatus::BelowNoiseFloor),
-            Err(other) => Err(other),
-        }
-    }
-
-    /// Borrows the most recent `TunerReading`, if one has been detected.
-    pub fn latest_reading(&self) -> Option<&TunerReading> {
-        self.latest.as_ref()
-    }
-
-    /// Borrows the most recent `FrameAnalysis`, if one has been detected.
-    pub fn latest_analysis(&self) -> Option<&FrameAnalysis> {
-        self.latest_analysis.as_ref()
+        self.analyzer
+            .analyze_and_tune(samples, &mut self.partials_scratch, &self.scale, root_hz)
     }
 }
 
