@@ -43,7 +43,7 @@ async function step(label, fn) {
 export async function startFixtureHarness({
   wavUrl = new URL("../../test.wav", import.meta.url).href,
   wasmUrl = new URL("./pkg/truepitch_wasm_bg.wasm", import.meta.url).href,
-  workletUrl = "./pitch-worklet.js",
+  workletUrl = new URL("./pitch-worklet.js", import.meta.url).href,
   frameSize = 8192,
   hopSize = 4096,
   rootHz = 440.0,
@@ -63,7 +63,9 @@ export async function startFixtureHarness({
     audioCtx.decodeAudioData(await wavResponse.arrayBuffer())
   );
 
-  await step("addModulePolyfills", () => audioCtx.audioWorklet.addModule("./worklet-polyfills.js"));
+  // Single addModule: pitch-worklet.js imports ./worklet-polyfills.js itself, so
+  // polyfills -> wasm glue -> registerProcessor run in one guaranteed order in
+  // the same AudioWorkletGlobalScope as the node created below.
   await step("addModule", () => audioCtx.audioWorklet.addModule(workletUrl));
   const workletNode = new AudioWorkletNode(audioCtx, "truepitch-worklet", {
     numberOfInputs: 1,

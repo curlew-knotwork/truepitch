@@ -1,42 +1,114 @@
-if (typeof globalThis.TextDecoder === "undefined") {
-  class MinimalUtf8Decoder {
-    decode(input = new Uint8Array(0)) {
-      const bytes =
-        input instanceof Uint8Array
-          ? input
-          : new Uint8Array(
-              input.buffer ?? input,
-              input.byteOffset ?? 0,
-              input.byteLength ?? input.length ?? 0,
-            );
+// Polyfills for globals that AudioWorkletGlobalScope does not provide but the
+// wasm-bindgen glue (pkg/truepitch_wasm.js) needs at module-evaluation time.
+// pitch-worklet.js imports this file first, so it always runs before the glue.
 
+if (typeof globalThis.TextDecoder === "undefined") {
+  const REPLACEMENT = "\ufffd";
+
+  const toBytes = (input) => {
+    if (input === undefined) {
+      return new Uint8Array(0);
+    }
+    if (ArrayBuffer.isView(input)) {
+      return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    }
+    return new Uint8Array(input);
+  };
+
+  // UTF-8 only, following the WHATWG decoder algorithm (no streaming support).
+  class MinimalUtf8Decoder {
+    #fatal;
+    #ignoreBOM;
+
+    constructor(label = "utf-8", options = {}) {
+      const normalized = String(label).trim().toLowerCase();
+      if (normalized !== "utf-8" && normalized !== "utf8" && normalized !== "unicode-1-1-utf-8") {
+        throw new RangeError(`The encoding label provided ('${label}') is invalid.`);
+      }
+      this.#fatal = Boolean(options?.fatal);
+      this.#ignoreBOM = Boolean(options?.ignoreBOM);
+    }
+
+    get encoding() {
+      return "utf-8";
+    }
+
+    get fatal() {
+      return this.#fatal;
+    }
+
+    get ignoreBOM() {
+      return this.#ignoreBOM;
+    }
+
+    decode(input) {
+      const bytes = toBytes(input);
       let out = "";
-      for (let i = 0; i < bytes.length; ) {
-        const b0 = bytes[i++];
-        if (b0 < 0x80) {
-          out += String.fromCharCode(b0);
-        } else if ((b0 & 0xe0) === 0xc0 && i < bytes.length) {
-          const b1 = bytes[i++];
-          out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
-        } else if ((b0 & 0xf0) === 0xe0 && i + 1 < bytes.length) {
-          const b1 = bytes[i++];
-          const b2 = bytes[i++];
-          out += String.fromCharCode(
-            ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f),
-          );
-        } else if ((b0 & 0xf8) === 0xf0 && i + 2 < bytes.length) {
-          const b1 = bytes[i++];
-          const b2 = bytes[i++];
-          const b3 = bytes[i++];
-          const cp =
-            ((b0 & 0x07) << 18) |
-            ((b1 & 0x3f) << 12) |
-            ((b2 & 0x3f) << 6) |
-            (b3 & 0x3f);
-          out += String.fromCodePoint(cp);
-        } else {
-          out += "\ufffd";
+      let codePoint = 0;
+      let needed = 0;
+      let seen = 0;
+      let lower = 0x80;
+      let upper = 0xbf;
+
+      const fail = () => {
+        if (this.#fatal) {
+          throw new TypeError("The encoded data was not valid for encoding utf-8");
         }
+        out += REPLACEMENT;
+      };
+
+      let i = 0;
+      while (i < bytes.length) {
+        const b = bytes[i];
+        if (needed === 0) {
+          i += 1;
+          if (b <= 0x7f) {
+            out += String.fromCharCode(b);
+          } else if (b >= 0xc2 && b <= 0xdf) {
+            needed = 1;
+            codePoint = b & 0x1f;
+          } else if (b >= 0xe0 && b <= 0xef) {
+            if (b === 0xe0) lower = 0xa0;
+            if (b === 0xed) upper = 0x9f;
+            needed = 2;
+            codePoint = b & 0x0f;
+          } else if (b >= 0xf0 && b <= 0xf4) {
+            if (b === 0xf0) lower = 0x90;
+            if (b === 0xf4) upper = 0x8f;
+            needed = 3;
+            codePoint = b & 0x07;
+          } else {
+            fail();
+          }
+        } else if (b < lower || b > upper) {
+          // Invalid continuation: emit U+FFFD and re-process this byte as a lead byte.
+          codePoint = 0;
+          needed = 0;
+          seen = 0;
+          lower = 0x80;
+          upper = 0xbf;
+          fail();
+        } else {
+          lower = 0x80;
+          upper = 0xbf;
+          codePoint = (codePoint << 6) | (b & 0x3f);
+          seen += 1;
+          i += 1;
+          if (seen === needed) {
+            out += String.fromCodePoint(codePoint);
+            codePoint = 0;
+            needed = 0;
+            seen = 0;
+          }
+        }
+      }
+
+      if (needed !== 0) {
+        fail();
+      }
+
+      if (!this.#ignoreBOM && out.charCodeAt(0) === 0xfeff) {
+        out = out.slice(1);
       }
       return out;
     }

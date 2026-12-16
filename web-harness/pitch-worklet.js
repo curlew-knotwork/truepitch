@@ -1,4 +1,16 @@
+// Must stay the first import: module imports evaluate in order, so this
+// guarantees TextEncoder/TextDecoder exist before the wasm-bindgen glue runs
+// (AudioWorkletGlobalScope provides neither).
+import "./worklet-polyfills.js";
 import init, { WasmPitchSession } from "./pkg/truepitch_wasm.js";
+
+// Per-frame outcomes that simply mean "no usable pitch in this frame" (decaying
+// or noisy strings hit these constantly). They are not worth reporting.
+const NO_READING_ERRORS = ["InsufficientPartials", "UnphysicalInharmonicity"];
+
+function errorText(err) {
+  return err instanceof Error ? err.message : String(err);
+}
 
 class TruePitchWorkletProcessor extends AudioWorkletProcessor {
   constructor(options) {
@@ -49,7 +61,7 @@ class TruePitchWorkletProcessor extends AudioWorkletProcessor {
         } catch (err) {
           this.port.postMessage({
             type: "error",
-            message: err instanceof Error ? err.message : String(err),
+            message: errorText(err),
           });
         }
       } else if (msg.type === "setRootHz" && Number.isFinite(msg.rootHz) && msg.rootHz > 0) {
@@ -93,7 +105,16 @@ class TruePitchWorkletProcessor extends AudioWorkletProcessor {
       if (this.samplesSinceHop >= this.hopSize) {
         this.samplesSinceHop = 0;
         const window = this._copyWindow();
-        const detected = this.session.process_frame(window, this.rootHz);
+        let detected = false;
+        try {
+          detected = this.session.process_frame(window, this.rootHz);
+        } catch (err) {
+          // An uncaught throw in process() permanently kills the processor.
+          const text = errorText(err);
+          if (!NO_READING_ERRORS.some((name) => text.startsWith(name))) {
+            this.port.postMessage({ type: "error", message: text });
+          }
+        }
 
         if (detected) {
           this.port.postMessage({
