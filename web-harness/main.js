@@ -23,7 +23,7 @@ async function compileWasmModule(wasmUrl) {
   }
   if (typeof WebAssembly.compileStreaming === "function") {
     try {
-      return await WebAssembly.compileStreaming(Promise.resolve(response));
+      return await WebAssembly.compileStreaming(Promise.resolve(response.clone()));
     } catch {
       // Fallback when server omits application/wasm MIME type.
     }

@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Minimal local HTTP server for TruePitch's web-harness.
+"""Minimal local HTTP server for TruePitch web-harness and web PWA.
 
-Serves web-harness/ at http://127.0.0.1:8080/ without exposing directory
-listings or the rest of the repository, and maps /test.wav to ./test.wav
-when present.
+Serves web-harness/ (or --dir web) at http://127.0.0.1:8080/ without exposing
+directory listings or the rest of the repository, and maps /test.wav to
+./test.wav when present.
 """
 
+import argparse
 from functools import partial
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import sys
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-HARNESS_DIR = REPO_ROOT / "web-harness"
 TEST_WAV = REPO_ROOT / "test.wav"
 
 
@@ -22,13 +21,20 @@ class HarnessHandler(SimpleHTTPRequestHandler):
         **SimpleHTTPRequestHandler.extensions_map,
         ".js": "application/javascript",
         ".mjs": "application/javascript",
+        ".json": "application/json",
+        ".webmanifest": "application/manifest+json",
+        ".svg": "image/svg+xml",
         ".wasm": "application/wasm",
     }
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
 
     def send_head(self):
         request_path = self.path.split("?", 1)[0].split("#", 1)[0]
 
-        if request_path in ("/web-harness", "/web-harness/"):
+        if request_path in ("/web-harness", "/web-harness/", "/web", "/web/"):
             self.send_response(HTTPStatus.FOUND)
             self.send_header("Location", "/")
             self.end_headers()
@@ -65,10 +71,15 @@ class HarnessHandler(SimpleHTTPRequestHandler):
 
 
 def main() -> int:
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
-    handler = partial(HarnessHandler, directory=str(HARNESS_DIR))
-    with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
-        print(f"Serving TruePitch web-harness at http://127.0.0.1:{port}/ (Ctrl+C to stop)", flush=True)
+    parser = argparse.ArgumentParser(description="Serve TruePitch web directory")
+    parser.add_argument("port", nargs="?", type=int, default=8080, help="Port to bind (default: 8080)")
+    parser.add_argument("--dir", default="web-harness", help="Subdirectory to serve (default: web-harness)")
+    args = parser.parse_args()
+
+    serve_dir = (REPO_ROOT / args.dir).resolve()
+    handler = partial(HarnessHandler, directory=str(serve_dir))
+    with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
+        print(f"Serving {args.dir}/ at http://127.0.0.1:{args.port}/ (Ctrl+C to stop)", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

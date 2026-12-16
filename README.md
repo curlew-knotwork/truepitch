@@ -1,6 +1,6 @@
 # TruePitch
 
-## Status: work-in-progress, not working yet
+## Status: TP-01–TP-08 implemented (browser live-mic PWA & WAV fixture harness ready for testing)
 
 ## Description
 Offline-first, zero-allocation string inharmonicity (`B`) and microtonal tuning analyzer written in Rust and compiled to WebAssembly (`wasm32-unknown-unknown`) for browser `AudioWorklet` execution.
@@ -51,7 +51,9 @@ make verify
 make fixture SRC=path/to/audio.mp3 [OUT=./test.wav] [SR=48000]
 make fetch-fixture URL=https://example.com/audio.mp3 [OUT=./test.wav] [SR=48000]
 make pkg
+make web-pkg
 make serve-harness
+make serve-web
 ```
 
 ## Browser AudioWorklet Harness

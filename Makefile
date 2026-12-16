@@ -1,4 +1,4 @@
-.PHONY: verify fixture fetch-fixture pkg serve-harness
+.PHONY: verify fixture fetch-fixture pkg web-pkg serve-harness serve-web
 
 SRC ?=
 OUT ?=
@@ -50,4 +50,18 @@ pkg:
 		--target web
 
 serve-harness: pkg
-	python3 scripts/serve-harness.py
+	python3 scripts/serve-harness.py 8081
+
+web-pkg:
+	@command -v wasm-bindgen >/dev/null 2>&1 || { \
+		echo "Error: wasm-bindgen not found on PATH. Install with: cargo install wasm-bindgen-cli" >&2; \
+		exit 2; \
+	}
+	cargo build -p truepitch-wasm --target wasm32-unknown-unknown --release
+	mkdir -p web/pkg
+	wasm-bindgen target/wasm32-unknown-unknown/release/truepitch_wasm.wasm \
+		--out-dir web/pkg \
+		--target web
+
+serve-web: web-pkg
+	python3 scripts/serve-harness.py --dir web

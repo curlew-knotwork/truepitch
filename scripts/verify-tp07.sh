@@ -33,6 +33,14 @@ if command -v node >/dev/null 2>&1; then
     node --check web-harness/main.js
     node --check web-harness/worklet-polyfills.js
   fi
+  if [ -d "web" ]; then
+    echo "==> 6. Web PWA JS syntax check"
+    node --check web/app.js
+    node --check web/scales.js
+    node --check web/pitch-worklet.js
+    node --check web/worklet-polyfills.js
+    node --check web/sw.js
+  fi
 fi
 
 echo "==> All checks passed."

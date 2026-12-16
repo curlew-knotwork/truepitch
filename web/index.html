@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="description" content="Offline-first string inharmonicity and microtonal Scala (.scl) tuner." />
+    <title>TruePitch — String Inharmonicity &amp; Scala Tuner</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <img class="brand-icon" src="./icon.svg" alt="" width="24" height="24" />
+          <h1>TruePitch</h1>
+        </div>
+        <div class="badges">
+          <span id="offline-badge" class="badge badge-muted" hidden>Offline</span>
+          <span id="status-badge" class="badge badge-muted">Ready</span>
+        </div>
+      </header>
+
+      <section class="tuner-card" aria-live="polite">
+        <div class="target-row">
+          <span id="note-label" class="note-label">--</span>
+          <span id="degree-label" class="degree-label">Degree --</span>
+        </div>
+
+        <div id="cents-readout" class="cents-readout">0.0 &cent;</div>
+
+        <div class="meter" role="meter" aria-label="Cents deviation" aria-valuemin="-50" aria-valuemax="50" aria-valuenow="0">
+          <div class="meter-track">
+            <div class="meter-zone" aria-hidden="true"></div>
+            <div class="meter-center" aria-hidden="true"></div>
+            <div id="meter-needle" class="meter-needle" aria-hidden="true"></div>
+          </div>
+          <div class="meter-scale" aria-hidden="true">
+            <span>-50&cent;</span>
+            <span>0</span>
+            <span>+50&cent;</span>
+          </div>
+        </div>
+
+        <dl class="metrics">
+          <div class="metric">
+            <dt>Measured f<sub>0</sub></dt>
+            <dd id="f0-value">-- Hz</dd>
+          </div>
+          <div class="metric">
+            <dt>Target</dt>
+            <dd id="target-value">-- Hz</dd>
+          </div>
+          <div class="metric">
+            <dt>Inharmonicity B</dt>
+            <dd id="b-value">--</dd>
+          </div>
+        </dl>
+      </section>
+
+      <div class="actions">
+        <button id="toggle-btn" class="primary-btn" type="button">Start Tuner</button>
+      </div>
+
+      <p id="error-banner" class="error-banner" role="alert" hidden></p>
+
+      <details class="settings">
+        <summary>Tuning &amp; Input Settings</summary>
+        <div class="settings-grid">
+          <label class="field">
+            <span>Scale (.scl)</span>
+            <select id="scale-select"></select>
+          </label>
+
+          <label class="field">
+            <span>Load .scl file</span>
+            <input id="scl-file" type="file" accept=".scl,.txt" />
+          </label>
+
+          <label class="field">
+            <span>Root Reference (Hz)</span>
+            <input id="root-hz" type="number" min="20" max="2000" step="0.1" value="440.0" />
+          </label>
+
+          <label class="field">
+            <span>Noise Floor (dBFS)</span>
+            <input id="noise-floor" type="number" min="-90" max="-10" step="1" value="-65" />
+          </label>
+
+          <label class="field field-inline">
+            <input id="smoothing-toggle" type="checkbox" checked />
+            <span>Smooth meter display</span>
+          </label>
+        </div>
+        <p id="scale-meta" class="scale-meta"></p>
+      </details>
+    </main>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
