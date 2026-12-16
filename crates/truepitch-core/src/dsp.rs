@@ -759,9 +759,7 @@ pub fn evaluate_tuner(
     if !estimate.f0_hz.is_finite() || !estimate.inharmonicity_b.is_finite() {
         return Err(TruePitchError::NonFiniteInput);
     }
-    if !root_hz.is_finite() {
-        return Err(TruePitchError::NonFiniteInput);
-    }
+    // `scale.evaluate` rejects a bad `root_hz` with `InvalidArgument`.
     let ScaleMatch {
         degree,
         target_hz,

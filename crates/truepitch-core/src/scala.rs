@@ -170,12 +170,12 @@ impl ScalaScale {
 
     pub fn evaluate(&self, freq_hz: f64, root_hz: f64) -> Result<ScaleMatch, TruePitchError> {
         if !freq_hz.is_finite() || freq_hz <= 0.0 {
-            return Err(TruePitchError::InvalidConfig(
+            return Err(TruePitchError::InvalidArgument(
                 "freq_hz must be finite and greater than 0.0",
             ));
         }
         if !root_hz.is_finite() || root_hz <= 0.0 {
-            return Err(TruePitchError::InvalidConfig(
+            return Err(TruePitchError::InvalidArgument(
                 "root_hz must be finite and greater than 0.0",
             ));
         }
@@ -317,14 +317,14 @@ Just Five-Limit Fragment
             return Err("unexpected cents_offset for +15 cents pitch");
         }
 
-        // Invalid input frequencies must fail with InvalidConfig.
+        // Invalid input frequencies must fail with InvalidArgument.
         match scale.evaluate(0.0, 440.0) {
-            Err(TruePitchError::InvalidConfig(_)) => {}
-            _ => return Err("expected InvalidConfig for zero freq_hz"),
+            Err(TruePitchError::InvalidArgument(_)) => {}
+            _ => return Err("expected InvalidArgument for zero freq_hz"),
         }
         match scale.evaluate(440.0, -10.0) {
-            Err(TruePitchError::InvalidConfig(_)) => {}
-            _ => return Err("expected InvalidConfig for negative root_hz"),
+            Err(TruePitchError::InvalidArgument(_)) => {}
+            _ => return Err("expected InvalidArgument for negative root_hz"),
         }
 
         Ok(())

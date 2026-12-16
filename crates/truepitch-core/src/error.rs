@@ -1,15 +1,38 @@
+//! The one error type returned by every fallible function in this crate.
+
 use std::error::Error;
 use std::fmt;
 
+/// Why an analysis, a configuration or a scale was rejected.
+///
+/// Variants are split by what the caller can do about them: fix the
+/// configuration, fix an argument, skip a frame that carries no pitch, or fix
+/// a scale file. `#[non_exhaustive]`, so match with a wildcard arm.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum TruePitchError {
+    /// An `AnalyzerConfig` field is out of range. The message names the field
+    /// and the allowed range.
     InvalidConfig(&'static str),
+    /// A function argument is out of range, for example a non-positive
+    /// frequency. The message names the argument.
+    InvalidArgument(&'static str),
+    /// A sample, partial or estimate contained `NaN` or an infinity.
     NonFiniteInput,
+    /// A slice had the wrong length. For the sample slice `expected` is
+    /// `frame_size`; for the partials slice it is `max_partials`.
     FrameLengthMismatch { expected: usize, actual: usize },
+    /// The frame is quieter than `noise_floor_db`. This is normal during
+    /// silence between notes; skip the frame. `rms_db` is `-inf` for an
+    /// all-zero frame.
     SignalBelowNoiseFloor { rms_db: f64, floor_db: f64 },
+    /// Too few harmonics were found to estimate pitch, or they did not span
+    /// enough distinct harmonic numbers.
     InsufficientPartials { found: usize, required: usize },
+    /// The fitted stiffness `b` is outside the physical range, or the fit has
+    /// no positive `f0^2` intercept (then `b` is `NaN`).
     UnphysicalInharmonicity { b: f64 },
+    /// The text is not a valid Scala `.scl` file. The message says why.
     ScalaParseError(&'static str),
 }
 
@@ -17,6 +40,7 @@ impl fmt::Display for TruePitchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidConfig(msg) => write!(f, "invalid configuration: {msg}"),
+            Self::InvalidArgument(msg) => write!(f, "invalid argument: {msg}"),
             Self::NonFiniteInput => write!(f, "input contains non-finite sample values"),
             Self::FrameLengthMismatch { expected, actual } => {
                 write!(
@@ -36,6 +60,10 @@ impl fmt::Display for TruePitchError {
                     "insufficient partials detected: found {found}, required at least {required}"
                 )
             }
+            Self::UnphysicalInharmonicity { b } if b.is_nan() => write!(
+                f,
+                "unphysical partials: the fit has no positive f0^2 intercept"
+            ),
             Self::UnphysicalInharmonicity { b } => {
                 write!(f, "unphysical inharmonicity coefficient B: {b}")
             }
@@ -53,9 +81,20 @@ mod tests {
     fn assert_is_error<E: Error + fmt::Display + fmt::Debug>(_err: &E) {}
 
     #[test]
+    fn nan_inharmonicity_explains_itself_instead_of_printing_nan() {
+        let message = TruePitchError::UnphysicalInharmonicity { b: f64::NAN }.to_string();
+        assert!(message.contains("intercept"), "{message}");
+        assert!(!message.contains("NaN"), "{message}");
+
+        let message = TruePitchError::UnphysicalInharmonicity { b: 0.2 }.to_string();
+        assert!(message.contains("0.2"), "{message}");
+    }
+
+    #[test]
     fn all_error_variants_implement_display_and_error() -> Result<(), fmt::Error> {
         let variants = [
             TruePitchError::InvalidConfig("bad config"),
+            TruePitchError::InvalidArgument("bad argument"),
             TruePitchError::NonFiniteInput,
             TruePitchError::FrameLengthMismatch {
                 expected: 4_096,
