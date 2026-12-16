@@ -1,3 +1,8 @@
+//! Analyzer settings and the bounds they must stay within.
+//!
+//! `validate` is the single gate: anything that passes it is safe for the
+//! rest of the crate to use without re-checking.
+
 use crate::TruePitchError;
 
 const DEFAULT_SAMPLE_RATE_HZ: f64 = 48_000.0;
@@ -14,13 +19,24 @@ const MAX_FRAME_SIZE: usize = 16_384;
 const MIN_PARTIALS: usize = 3;
 const MAX_PARTIALS: usize = 16;
 
+/// Settings for one `DspAnalyzer`. Call [`AnalyzerConfig::validate`] (or let
+/// `DspAnalyzer::new` do it) before use.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AnalyzerConfig {
+    /// Audio sample rate, in `[8000, 192000]` Hz.
     pub sample_rate_hz: f64,
+    /// Samples per analysis frame: a power of two in `[256, 16384]`. Longer
+    /// frames resolve pitch more finely (bin width is `sample_rate_hz /
+    /// frame_size`) but react more slowly.
     pub frame_size: usize,
+    /// Lowest fundamental to search for, in Hz. Must be above 0.
     pub min_freq_hz: f64,
+    /// Highest fundamental to search for, in Hz. Must be above `min_freq_hz`
+    /// and below Nyquist (`sample_rate_hz / 2`).
     pub max_freq_hz: f64,
+    /// How many harmonics to look for, in `[3, 16]`.
     pub max_partials: usize,
+    /// Frames quieter than this RMS level are skipped, in dBFS. Must be below 0.
     pub noise_floor_db: f64,
 }
 
@@ -38,6 +54,12 @@ impl Default for AnalyzerConfig {
 }
 
 impl AnalyzerConfig {
+    /// Checks every field against the bounds documented on the struct.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidConfig`, naming the first field that is out of range. `NaN`
+    /// and infinities are out of range for every float field.
     pub fn validate(&self) -> Result<(), TruePitchError> {
         if !self.sample_rate_hz.is_finite()
             || self.sample_rate_hz < MIN_SAMPLE_RATE_HZ

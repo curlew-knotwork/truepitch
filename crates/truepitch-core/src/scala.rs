@@ -1,14 +1,30 @@
+//! Scala `.scl` scales: parsing, and matching a frequency to the nearest degree.
+//!
+//! A scale is stored as ratios above the root, ascending, and the last one is
+//! the period (usually 2/1, the octave). Matching works in cents and folds the
+//! pitch into one period first, so the same degrees repeat in every octave.
+//!
+//! Parsing allocates once and is meant for loading a file. `evaluate` does not
+//! allocate and is safe to call for every audio frame.
+
 use crate::TruePitchError;
 
 const CENTS_PER_OCTAVE: f64 = 1_200.0;
 
+/// The scale degree nearest to a measured frequency.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScaleMatch {
+    /// Index of the matched degree. `0` is the root (and its repeats at each
+    /// period); `1..=num_notes - 1` are the steps in between.
     pub degree: usize,
+    /// The frequency that degree has in the octave of the measured pitch.
     pub target_hz: f64,
+    /// How far the measured pitch is from `target_hz`, in cents. Positive is
+    /// sharp.
     pub cents_offset: f64,
 }
 
+/// A parsed Scala scale. Build one with [`ScalaScale::parse`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScalaScale {
     description: String,
@@ -24,6 +40,25 @@ fn strip_comment(line: &str) -> &str {
 
 fn first_token(line: &str) -> Option<&str> {
     strip_comment(line).split_whitespace().next()
+}
+
+/// The largest integer an `f64` holds exactly.
+const MAX_EXACT_INTEGER: u64 = 1 << 53;
+
+/// Converts a whole number to `f64` without rounding.
+///
+/// A ratio like `p/q` is only as accurate as `p` and `q` are, so numbers
+/// beyond `2^53` are rejected rather than silently rounded.
+fn exact_f64(value: u64) -> Result<f64, TruePitchError> {
+    const TOO_LARGE: TruePitchError =
+        TruePitchError::ScalaParseError("integer is too large to represent exactly");
+    if value > MAX_EXACT_INTEGER {
+        return Err(TOO_LARGE);
+    }
+    // Two exact halves: no `as` cast needed.
+    let high = u32::try_from(value >> 32).map_err(|_| TOO_LARGE)?;
+    let low = u32::try_from(value & 0xFFFF_FFFF).map_err(|_| TOO_LARGE)?;
+    Ok(f64::from(high) * 4_294_967_296.0 + f64::from(low))
 }
 
 fn parse_pitch_token(token: &str) -> Result<f64, TruePitchError> {
@@ -74,7 +109,7 @@ fn parse_pitch_token(token: &str) -> Result<f64, TruePitchError> {
             ));
         }
 
-        let ratio = (num as f64) / (den as f64);
+        let ratio = exact_f64(num)? / exact_f64(den)?;
         if !ratio.is_finite() || ratio <= 1.0 {
             return Err(TruePitchError::ScalaParseError("ratio evaluation invalid"));
         }
@@ -88,11 +123,25 @@ fn parse_pitch_token(token: &str) -> Result<f64, TruePitchError> {
                 "integer pitch step must be greater than 1",
             ));
         }
-        Ok(steps as f64)
+        exact_f64(steps)
     }
 }
 
 impl ScalaScale {
+    /// Parses the text of a `.scl` file.
+    ///
+    /// Blank lines and lines starting with `!` are ignored, and so is anything
+    /// after a `!` on a pitch line. The first line is a description, the
+    /// second is the note count `N`, and then come exactly `N` pitches. Each
+    /// pitch is a ratio (`3/2`), a whole number (`2`, meaning `2/1`), or a
+    /// value in cents (anything containing a `.`, such as `701.955`). Every
+    /// pitch must be above 1/1 and above the one before it.
+    ///
+    /// # Errors
+    ///
+    /// `ScalaParseError`, with a message saying what was wrong: a missing or
+    /// zero note count, too few or too many pitches, an unreadable or
+    /// out-of-range pitch, or pitches that do not ascend.
     pub fn parse(input: &str) -> Result<Self, TruePitchError> {
         let mut content_lines = input.lines().filter_map(|raw| {
             let trimmed = raw.trim();
@@ -156,18 +205,27 @@ impl ScalaScale {
         })
     }
 
+    /// The description line from the file, trimmed. May be empty.
     pub fn description(&self) -> &str {
         &self.description
     }
 
+    /// How many pitches the scale declares, including the period.
     pub fn num_notes(&self) -> usize {
         self.ratios.len()
     }
 
+    /// The last ratio: the interval after which the scale repeats.
     pub fn period_ratio(&self) -> f64 {
         self.ratios.last().copied().unwrap_or(2.0)
     }
 
+    /// Finds the scale degree nearest to `freq_hz`, taking `root_hz` as
+    /// degree 0. Performs no heap allocation.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidArgument` if `freq_hz` or `root_hz` is not finite and positive.
     pub fn evaluate(&self, freq_hz: f64, root_hz: f64) -> Result<ScaleMatch, TruePitchError> {
         if !freq_hz.is_finite() || freq_hz <= 0.0 {
             return Err(TruePitchError::InvalidArgument(
@@ -284,6 +342,24 @@ Just Five-Limit Fragment
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn rejects_integers_too_large_for_an_exact_ratio() {
+        let too_big = "Title\n1\n18014398509481985/9007199254740993\n";
+        assert!(matches!(
+            ScalaScale::parse(too_big),
+            Err(TruePitchError::ScalaParseError(msg)) if msg.contains("too large")
+        ));
+    }
+
+    #[test]
+    fn exact_f64_is_exact_up_to_two_to_the_53() {
+        assert_eq!(exact_f64(0), Ok(0.0));
+        assert_eq!(exact_f64(3), Ok(3.0));
+        assert_eq!(exact_f64(1 << 32), Ok(4_294_967_296.0));
+        assert_eq!(exact_f64(MAX_EXACT_INTEGER), Ok(9_007_199_254_740_992.0));
+        assert!(exact_f64(MAX_EXACT_INTEGER + 1).is_err());
     }
 
     #[test]
