@@ -46,3 +46,8 @@ Rules for all tickets:
 - **Spec ref:** `AGENTS.md` Section 1, `SPEC.md` Section 1
 - **Scope:** Scaffold minimal `web/` files (`index.html`, `manifest.json`, service worker for offline caching, and `AudioWorklet` processor calling `truepitch-wasm`).
 - **Tests:** Manual offline browser check and existing workspace verification commands exit 0.
+
+## TP-09: Low-String Alias Disambiguation, Signal Diagnostics, and Release Tagging
+- **Spec ref:** `SPEC.md` Sections 2.5, 3.2–3.3, 4; `AGENTS.md` Sections 2–4
+- **Scope:** Harden `estimate_f0_seed_hps` in `truepitch-core` against octave (`2x`/`4x`) and fifth (`1.5x`/`3x`) aliases on weak-fundamental `< 100 Hz` guitar/bass strings without heap allocations; expose `partials_used` and `rms_db` on `WasmPitchSession`; use `frameSize = 16384` and show partial-count/level diagnostics in `web/`; add workspace package metadata and tag `v0.1.0`.
+- **Tests:** Weak-fundamental `87.31 Hz` (guitar F2) and `43.65 Hz` (bass F1) synthetic stiff-string tests recover true `f0` with zero heap allocations; existing tolerances and all `AGENTS.md` Section 2 gates pass.

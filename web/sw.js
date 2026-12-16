@@ -1,4 +1,4 @@
-const CACHE_NAME = "truepitch-v1";
+const CACHE_NAME = "truepitch-v2";
 const PRECACHE_URLS = [
   "./",
   "./index.html",

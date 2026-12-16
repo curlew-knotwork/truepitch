@@ -18,6 +18,9 @@ const dom = {
   f0Value: document.getElementById("f0-value"),
   targetValue: document.getElementById("target-value"),
   bValue: document.getElementById("b-value"),
+  partialsValue: document.getElementById("partials-value"),
+  levelValue: document.getElementById("level-value"),
+  srValue: document.getElementById("sr-value"),
   errorBanner: document.getElementById("error-banner"),
   scaleSelect: document.getElementById("scale-select"),
   sclFile: document.getElementById("scl-file"),
@@ -180,6 +183,13 @@ function renderReading(reading) {
   dom.f0Value.textContent = `${f0.toFixed(2)} Hz`;
   dom.targetValue.textContent = `${reading.targetHz.toFixed(2)} Hz`;
   dom.bValue.textContent = reading.inharmonicityB.toExponential(2);
+  dom.partialsValue.textContent = Number.isFinite(reading.partialsUsed) ? String(reading.partialsUsed) : "--";
+  dom.levelValue.textContent = formatDb(reading.rmsDb);
+}
+
+function formatDb(rmsDb) {
+  if (!Number.isFinite(rmsDb)) return "-inf dBFS";
+  return `${rmsDb.toFixed(1)} dBFS`;
 }
 
 function resetReadout() {
@@ -195,6 +205,9 @@ function resetReadout() {
   dom.f0Value.textContent = "-- Hz";
   dom.targetValue.textContent = "-- Hz";
   dom.bValue.textContent = "--";
+  dom.partialsValue.textContent = "--";
+  dom.levelValue.textContent = "-- dBFS";
+  dom.srValue.textContent = "-- Hz";
 }
 
 function workletConfigPayload() {
@@ -230,7 +243,7 @@ async function startTuner() {
       }),
     ]);
     stream = mediaStream;
-    const frameSize = audioCtx.sampleRate > 48000 ? 16384 : 8192;
+    const frameSize = 16384;
     const hopSize = 2048;
 
     await audioCtx.audioWorklet.addModule(WORKLET_URL);
@@ -282,6 +295,7 @@ async function startTuner() {
     };
     dom.toggleBtn.textContent = "Stop Tuner";
     dom.toggleBtn.classList.add("is-running");
+    dom.srValue.textContent = `${audioCtx.sampleRate} Hz`;
     setStatus("Listening", "muted");
   } catch (err) {
     if (stream) {
@@ -326,6 +340,9 @@ function handleWorkletMessage(event) {
   } else if (msg.type === "status") {
     smoothState = null;
     dom.tunerCard.classList.add("is-quiet");
+    if (msg.rmsDb !== null && msg.rmsDb !== undefined) {
+      dom.levelValue.textContent = formatDb(msg.rmsDb);
+    }
     setStatus(msg.state === "quiet" ? "Quiet" : "Searching", msg.state === "quiet" ? "muted" : "warn");
   } else if (msg.type === "configured") {
     clearError();

@@ -26,6 +26,7 @@ pub struct TruePitchSession {
     scale: ScalaScale,
     partials_scratch: Vec<PartialPeak>,
     latest: Option<TunerReading>,
+    latest_analysis: Option<FrameAnalysis>,
 }
 
 pub type PitchSession = TruePitchSession;
@@ -47,6 +48,7 @@ impl TruePitchSession {
             scale,
             partials_scratch: vec![empty_peak; peak_cap],
             latest: None,
+            latest_analysis: None,
         })
     }
 
@@ -63,6 +65,7 @@ impl TruePitchSession {
             root_hz,
         )?;
         self.latest = Some(reading);
+        self.latest_analysis = Some(analysis);
         Ok((analysis, reading))
     }
 
@@ -83,6 +86,11 @@ impl TruePitchSession {
     pub fn latest_reading(&self) -> Option<&TunerReading> {
         self.latest.as_ref()
     }
+
+    /// Borrows the most recent `FrameAnalysis`, if one has been detected.
+    pub fn latest_analysis(&self) -> Option<&FrameAnalysis> {
+        self.latest_analysis.as_ref()
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -100,6 +108,8 @@ pub struct WasmPitchSession {
     target_hz: f64,
     cents_offset: f64,
     degree: usize,
+    partials_used: usize,
+    rms_db: f64,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -132,6 +142,8 @@ impl WasmPitchSession {
             target_hz: 0.0,
             cents_offset: 0.0,
             degree: 0,
+            partials_used: 0,
+            rms_db: f64::NEG_INFINITY,
         })
     }
 
@@ -139,19 +151,23 @@ impl WasmPitchSession {
     /// Returns `Ok(true)` when a reading was detected, or `Ok(false)` without
     /// allocating when below the noise floor.
     pub fn process_frame(&mut self, samples: &[f64], root_hz: f64) -> Result<bool, JsValue> {
-        match self.session.try_process_frame(samples, root_hz) {
-            Ok(FrameStatus::Detected) => {
-                if let Some(r) = self.session.latest_reading() {
-                    self.f0_hz = r.f0_hz;
-                    self.inharmonicity_b = r.inharmonicity_b;
-                    self.target_hz = r.target_hz;
-                    self.cents_offset = r.cents_offset;
-                    self.degree = r.degree;
-                    self.has_reading = true;
-                }
+        match self.session.process_frame(samples, root_hz) {
+            Ok((analysis, reading)) => {
+                self.f0_hz = reading.f0_hz;
+                self.inharmonicity_b = reading.inharmonicity_b;
+                self.target_hz = reading.target_hz;
+                self.cents_offset = reading.cents_offset;
+                self.degree = reading.degree;
+                self.partials_used = analysis.partial_count;
+                self.rms_db = analysis.rms_db;
+                self.has_reading = true;
                 Ok(true)
             }
-            Ok(FrameStatus::BelowNoiseFloor) => Ok(false),
+            Err(TruePitchError::SignalBelowNoiseFloor { rms_db, .. }) => {
+                self.rms_db = rms_db;
+                self.partials_used = 0;
+                Ok(false)
+            }
             Err(err) => Err(core_error_to_js(err)),
         }
     }
@@ -184,5 +200,15 @@ impl WasmPitchSession {
     #[wasm_bindgen(getter)]
     pub fn degree(&self) -> usize {
         self.degree
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn partials_used(&self) -> usize {
+        self.partials_used
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn rms_db(&self) -> f64 {
+        self.rms_db
     }
 }

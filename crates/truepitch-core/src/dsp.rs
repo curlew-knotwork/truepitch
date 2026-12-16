@@ -225,7 +225,7 @@ impl DspAnalyzer {
             *mag_slot = scaled;
         }
 
-        let f0_seed_hz = self.estimate_f0_seed_hps(nyquist_idx)?;
+        let raw_seed_hz = self.estimate_f0_seed_hps(nyquist_idx)?;
 
         let interior_count = nyquist_idx.saturating_sub(1);
         let interior_sum: f64 = self
@@ -241,6 +241,12 @@ impl DspAnalyzer {
 
         let nyquist_freq_hz = 0.5 * self.config.sample_rate_hz;
         let max_search_bin = nyquist_idx.saturating_sub(1);
+        let f0_seed_hz = self.disambiguate_f0_seed(
+            raw_seed_hz,
+            max_search_bin,
+            nyquist_freq_hz,
+            peak_threshold,
+        )?;
         let mut partial_count = 0_usize;
 
         for h in 1..=self.config.max_partials {
@@ -253,38 +259,16 @@ impl DspAnalyzer {
                 break;
             }
 
-            let half_width_hz = PARTIAL_WINDOW_FRACTION * f_pred;
-            let half_bins_est = rounded_nonneg_to_usize(half_width_hz / self.df_hz)?;
-            let half_bins = half_bins_est.max(PARTIAL_MIN_HALF_BINS);
-
-            let center_bin_est = rounded_nonneg_to_usize(f_pred / self.df_hz)?;
-            let center_bin = center_bin_est.clamp(1, max_search_bin);
-
-            let k_start = center_bin.saturating_sub(half_bins).max(1);
-            let k_end = center_bin.saturating_add(half_bins).min(max_search_bin);
-            if k_start > k_end {
-                continue;
-            }
-
-            if let Some(peak_bin) = self.find_best_local_peak(k_start, k_end, peak_threshold) {
-                let delta = parabolic_delta(&self.magnitude_spectrum, peak_bin);
-                let peak_bin_f64 = usize_to_f64(peak_bin)?;
-                let freq_hz = (peak_bin_f64 + delta) * self.df_hz;
-                let amplitude = self
-                    .magnitude_spectrum
-                    .get(peak_bin)
-                    .copied()
-                    .unwrap_or(0.0);
-
-                if freq_hz.is_finite() && freq_hz > 0.0 && amplitude.is_finite() {
-                    if let Some(out_slot) = partials_out.get_mut(partial_count) {
-                        *out_slot = PartialPeak {
-                            harmonic_number: h,
-                            frequency_hz: freq_hz,
-                            amplitude,
-                        };
-                        partial_count = partial_count.saturating_add(1);
-                    }
+            if let Some((freq_hz, amplitude)) =
+                self.find_harmonic_peak(f_pred, max_search_bin, peak_threshold)?
+            {
+                if let Some(out_slot) = partials_out.get_mut(partial_count) {
+                    *out_slot = PartialPeak {
+                        harmonic_number: h,
+                        frequency_hz: freq_hz,
+                        amplitude,
+                    };
+                    partial_count = partial_count.saturating_add(1);
                 }
             }
         }
@@ -433,6 +417,151 @@ impl DspAnalyzer {
         }
 
         Ok(f0_seed_hz)
+    }
+
+    fn find_harmonic_peak(
+        &self,
+        f_pred: f64,
+        max_search_bin: usize,
+        peak_threshold: f64,
+    ) -> Result<Option<(f64, f64)>, TruePitchError> {
+        let half_width_hz = PARTIAL_WINDOW_FRACTION * f_pred;
+        let half_bins_est = rounded_nonneg_to_usize(half_width_hz / self.df_hz)?;
+        let half_bins = half_bins_est.max(PARTIAL_MIN_HALF_BINS);
+
+        let center_bin_est = rounded_nonneg_to_usize(f_pred / self.df_hz)?;
+        let center_bin = center_bin_est.clamp(1, max_search_bin);
+
+        let k_start = center_bin.saturating_sub(half_bins).max(1);
+        let k_end = center_bin.saturating_add(half_bins).min(max_search_bin);
+        if k_start > k_end {
+            return Ok(None);
+        }
+
+        let Some(peak_bin) = self.find_best_local_peak(k_start, k_end, peak_threshold) else {
+            return Ok(None);
+        };
+
+        let delta = parabolic_delta(&self.magnitude_spectrum, peak_bin);
+        let peak_bin_f64 = usize_to_f64(peak_bin)?;
+        let freq_hz = (peak_bin_f64 + delta) * self.df_hz;
+        let amplitude = self
+            .magnitude_spectrum
+            .get(peak_bin)
+            .copied()
+            .unwrap_or(0.0);
+
+        if freq_hz.is_finite() && freq_hz > 0.0 && amplitude.is_finite() {
+            Ok(Some((freq_hz, amplitude)))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn score_seed_candidate(
+        &self,
+        f_cand: f64,
+        f_alias_ref: f64,
+        max_search_bin: usize,
+        nyquist_freq_hz: f64,
+        peak_threshold: f64,
+    ) -> Result<(usize, usize, f64, f64, Option<f64>), TruePitchError> {
+        let mut total_hits = 0_usize;
+        let mut non_alias_hits = 0_usize;
+        let mut total_amp = 0.0_f64;
+        let mut non_alias_amp = 0.0_f64;
+        let mut best_low_amp = 0.0_f64;
+        let mut refined_f0: Option<f64> = None;
+
+        for h in 1..=self.config.max_partials {
+            let h_f64 = usize_to_f64(h)?;
+            let f_pred = h_f64 * f_cand;
+            if !f_pred.is_finite() || f_pred >= nyquist_freq_hz - self.df_hz {
+                break;
+            }
+
+            let Some((freq_hz, amp)) =
+                self.find_harmonic_peak(f_pred, max_search_bin, peak_threshold)?
+            else {
+                continue;
+            };
+
+            total_hits = total_hits.saturating_add(1);
+            total_amp += amp;
+
+            if h <= 3 && amp > best_low_amp {
+                best_low_amp = amp;
+                refined_f0 = Some(freq_hz / h_f64);
+            }
+
+            let ratio = freq_hz / f_alias_ref;
+            if (ratio - ratio.round()).abs() > 0.08 {
+                non_alias_hits = non_alias_hits.saturating_add(1);
+                non_alias_amp += amp;
+            }
+        }
+
+        Ok((total_hits, non_alias_hits, total_amp, non_alias_amp, refined_f0))
+    }
+
+    /// Guards against octave (`2x`/`4x`) and fifth (`1.5x`/`3x`) aliases when
+    /// low-frequency fundamentals (`< 100 Hz`) are attenuated by a microphone.
+    fn disambiguate_f0_seed(
+        &self,
+        initial_seed_hz: f64,
+        max_search_bin: usize,
+        nyquist_freq_hz: f64,
+        peak_threshold: f64,
+    ) -> Result<f64, TruePitchError> {
+        let mut best_f0 = initial_seed_hz;
+        let (mut best_hits, _, mut best_amp, _, _) = self.score_seed_candidate(
+            best_f0,
+            best_f0,
+            max_search_bin,
+            nyquist_freq_hz,
+            peak_threshold,
+        )?;
+
+        // At most two subharmonic steps suffice (e.g. 4x -> 2x -> 1x, or 3x -> 1x).
+        for _ in 0..2 {
+            let divisors = [2.0_f64, 1.5_f64, 3.0_f64, 4.0_f64];
+            let mut improved = false;
+
+            for div in divisors {
+                let f_cand = best_f0 / div;
+                if !f_cand.is_finite() || f_cand < self.config.min_freq_hz {
+                    continue;
+                }
+
+                let (hits, non_alias_hits, amp, non_alias_amp, refined) = self
+                    .score_seed_candidate(
+                        f_cand,
+                        best_f0,
+                        max_search_bin,
+                        nyquist_freq_hz,
+                        peak_threshold,
+                    )?;
+
+                if non_alias_hits >= 2
+                    && hits >= MIN_VALID_PARTIALS
+                    && hits.saturating_add(1) >= best_hits
+                    && non_alias_amp >= 0.15 * best_amp
+                {
+                    let next_f0 = refined.filter(|f| *f >= self.config.min_freq_hz).unwrap_or(f_cand);
+                    best_f0 = next_f0;
+                    best_hits = hits;
+                    best_amp = amp;
+                    improved = true;
+                    break;
+                }
+            }
+
+            if !improved {
+                break;
+            }
+        }
+
+        Ok(best_f0)
     }
 
     fn find_best_local_peak(
@@ -865,6 +994,138 @@ mod tests {
         let mut out = empty_partials(cfg.max_partials);
         let analysis = analyzer.extract_partials(&samples, &mut out)?;
         assert!((analysis.f0_seed_hz - f0).abs() < 5.5);
+        Ok(())
+    }
+
+    #[test]
+    fn recovers_low_guitar_f2_when_fundamental_is_heavily_attenuated() -> TestResult {
+        let cfg = AnalyzerConfig {
+            sample_rate_hz: 48000.0,
+            frame_size: 16384,
+            min_freq_hz: 40.0,
+            max_freq_hz: 1500.0,
+            max_partials: 8,
+            noise_floor_db: -65.0,
+        };
+        let mut analyzer = DspAnalyzer::new(cfg)?;
+        let f0 = 87.31_f64;
+        let b = 0.0003_f64;
+        let mut samples = vec![0.0_f64; cfg.frame_size];
+        fill_harmonic_signal(
+            &mut samples,
+            cfg.sample_rate_hz,
+            f0,
+            b,
+            0.005,
+            &[0.28, 0.24, 0.20, 0.16, 0.14, 0.12, 0.10, 0.08, 0.06, 0.05, 0.04],
+        )?;
+
+        let mut out = empty_partials(cfg.max_partials);
+        let (_analysis, est) = analyzer.analyze_frame(&samples, &mut out)?;
+        assert!(
+            (est.f0_hz - f0).abs() < 1.0,
+            "expected ~{f0} Hz, got {} Hz",
+            est.f0_hz
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn recovers_low_bass_f1_when_h1_and_h2_are_rolled_off() -> TestResult {
+        let cfg = AnalyzerConfig {
+            sample_rate_hz: 48000.0,
+            frame_size: 16384,
+            min_freq_hz: 40.0,
+            max_freq_hz: 1500.0,
+            max_partials: 8,
+            noise_floor_db: -65.0,
+        };
+        let mut analyzer = DspAnalyzer::new(cfg)?;
+        let f0 = 43.65_f64;
+        let b = 0.0002_f64;
+        let mut samples = vec![0.0_f64; cfg.frame_size];
+        fill_harmonic_signal(
+            &mut samples,
+            cfg.sample_rate_hz,
+            f0,
+            b,
+            0.001,
+            &[0.003, 0.22, 0.25, 0.20, 0.16, 0.12, 0.09, 0.07, 0.05],
+        )?;
+
+        let mut out = empty_partials(cfg.max_partials);
+        let (_analysis, est) = analyzer.analyze_frame(&samples, &mut out)?;
+        assert!(
+            (est.f0_hz - f0).abs() < 1.0,
+            "expected ~{f0} Hz, got {} Hz",
+            est.f0_hz
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn does_not_drop_octave_on_clean_f3_signal() -> TestResult {
+        let cfg = AnalyzerConfig {
+            sample_rate_hz: 48000.0,
+            frame_size: 16384,
+            min_freq_hz: 40.0,
+            max_freq_hz: 1500.0,
+            max_partials: 8,
+            noise_floor_db: -65.0,
+        };
+        let mut analyzer = DspAnalyzer::new(cfg)?;
+        let f0 = 174.61_f64;
+        let b = 0.0003_f64;
+        let mut samples = vec![0.0_f64; cfg.frame_size];
+        fill_harmonic_signal(
+            &mut samples,
+            cfg.sample_rate_hz,
+            f0,
+            b,
+            0.30,
+            &[0.24, 0.18, 0.14, 0.10, 0.07],
+        )?;
+
+        let mut out = empty_partials(cfg.max_partials);
+        let (_analysis, est) = analyzer.analyze_frame(&samples, &mut out)?;
+        assert!(
+            (est.f0_hz - f0).abs() < 0.5,
+            "expected ~{f0} Hz, got {} Hz",
+            est.f0_hz
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn recovers_low_bass_f1_when_fundamental_is_heavily_attenuated() -> TestResult {
+        let cfg = AnalyzerConfig {
+            sample_rate_hz: 48000.0,
+            frame_size: 16384,
+            min_freq_hz: 40.0,
+            max_freq_hz: 1500.0,
+            max_partials: 8,
+            noise_floor_db: -65.0,
+        };
+        let mut analyzer = DspAnalyzer::new(cfg)?;
+        let f0 = 43.65_f64;
+        let b = 0.0002_f64;
+        let mut samples = vec![0.0_f64; cfg.frame_size];
+        fill_harmonic_signal(
+            &mut samples,
+            cfg.sample_rate_hz,
+            f0,
+            b,
+            0.002,
+            &[0.03, 0.22, 0.25, 0.20, 0.16, 0.12, 0.09, 0.07, 0.05],
+        )?;
+
+        let mut out = empty_partials(cfg.max_partials);
+        let (_analysis, est) = analyzer.analyze_frame(&samples, &mut out)?;
+        assert!(
+            (est.f0_hz - f0).abs() < 1.0,
+            "expected ~{f0} Hz, got {} Hz",
+            est.f0_hz
+        );
         Ok(())
     }
 

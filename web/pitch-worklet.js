@@ -100,20 +100,20 @@ class TruePitchWorkletProcessor extends AudioWorkletProcessor {
     return this.windowScratch;
   }
 
-  _emitIdle(state) {
+  _emitIdle(state, rmsDb) {
     if (state === "quiet") {
       this.quietHops += 1;
       this.unstableHops = 0;
       if (this.quietHops >= IDLE_HOP_THRESHOLD && this.idleState !== "quiet") {
         this.idleState = "quiet";
-        this.port.postMessage({ type: "status", state: "quiet" });
+        this.port.postMessage({ type: "status", state: "quiet", rmsDb });
       }
     } else {
       this.unstableHops += 1;
       this.quietHops = 0;
       if (this.unstableHops >= IDLE_HOP_THRESHOLD && this.idleState !== "unstable") {
         this.idleState = "unstable";
-        this.port.postMessage({ type: "status", state: "unstable" });
+        this.port.postMessage({ type: "status", state: "unstable", rmsDb });
       }
     }
   }
@@ -153,14 +153,16 @@ class TruePitchWorkletProcessor extends AudioWorkletProcessor {
               targetHz: this.session.target_hz,
               centsOffset: this.session.cents_offset,
               degree: this.session.degree,
+              partialsUsed: this.session.partials_used,
+              rmsDb: this.session.rms_db,
             });
           } else {
-            this._emitIdle("quiet");
+            this._emitIdle("quiet", this.session.rms_db);
           }
         } catch (err) {
           const text = errorText(err);
           if (NO_READING_ERRORS.some((name) => text.startsWith(name))) {
-            this._emitIdle("unstable");
+            this._emitIdle("unstable", null);
           } else {
             this.port.postMessage({ type: "error", message: text });
           }
