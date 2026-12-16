@@ -418,7 +418,11 @@ fn collect_tuner_readings_steps_across_windows_and_rejects_zero_sizes(
     assert!(!readings.is_empty());
     for r in &readings {
         assert!((r.f0_hz - 110.0).abs() < 2.0);
-        assert!(r.degree <= 12, "unexpected scale degree {}", r.degree);
+        assert!(
+            r.degree < 12,
+            "degree {} is outside a 12-note scale",
+            r.degree
+        );
     }
 
     let zero_frame_err = collect_tuner_readings(&mut session, &pcm, 0, hop_size, 440.0)

@@ -253,12 +253,19 @@ impl ScalaScale {
         let octave_index = (raw_cents / period_cents).floor();
         let folded_cents = (raw_cents - octave_index * period_cents).clamp(0.0, period_cents);
 
-        // Candidate 0 corresponds to root (1/1 -> 0.0 cents).
+        // Candidate 0 is the root (1/1, 0 cents). The last ratio is the period
+        // itself, which is degree 0 of the next period, so it is tried below
+        // as the wrap candidate and is not a step of its own.
+        let steps = self
+            .ratios
+            .split_last()
+            .map(|(_, rest)| rest)
+            .unwrap_or_default();
         let mut best_degree = 0_usize;
         let mut best_ratio = 1.0_f64;
         let mut best_abs_diff = folded_cents.abs();
 
-        for (idx, &ratio) in self.ratios.iter().enumerate() {
+        for (idx, &ratio) in steps.iter().enumerate() {
             let step_cents = CENTS_PER_OCTAVE * ratio.log2();
             let diff = (folded_cents - step_cents).abs();
             if diff < best_abs_diff {
@@ -339,6 +346,47 @@ Just Five-Limit Fragment
             match ScalaScale::parse(raw) {
                 Err(TruePitchError::ScalaParseError(_)) => {}
                 _ => return Err("expected ScalaParseError for malformed scale"),
+            }
+        }
+        Ok(())
+    }
+
+    const TWELVE_TET: &str =
+        "12-TET\n12\n100.0\n200.0\n300.0\n400.0\n500.0\n600.0\n700.0\n800.0\n900.0\n1000.0\n1100.0\n1200.0\n";
+
+    #[test]
+    fn a_pitch_just_flat_of_the_octave_is_degree_zero_not_degree_twelve(
+    ) -> Result<(), TruePitchError> {
+        let scale = ScalaScale::parse(TWELVE_TET)?;
+        for cents in [-30.0_f64, -10.0, -1.0, 0.0, 1.0, 10.0, 30.0] {
+            let m = scale.evaluate(880.0 * (cents / 1200.0).exp2(), 440.0)?;
+            assert_eq!(m.degree, 0, "{cents:+} cents around 880 Hz");
+            assert!((m.target_hz - 880.0).abs() < 1e-6, "{cents:+} cents: {m:?}");
+            assert!(
+                (m.cents_offset - cents).abs() < 1e-6,
+                "{cents:+} cents: {m:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn degree_is_always_below_the_note_count() -> Result<(), TruePitchError> {
+        let five_note = "Pentatonic\n5\n9/8\n5/4\n3/2\n5/3\n2/1\n";
+        let bohlen_pierce = "BP\n3\n9/7\n7/3\n3\n";
+        for text in [TWELVE_TET, five_note, bohlen_pierce] {
+            let scale = ScalaScale::parse(text)?;
+            // Sweep several periods in 7-cent steps, so every region is hit.
+            for step in -400_i32..=400 {
+                let hz = 440.0 * (f64::from(step * 7) / 1200.0).exp2();
+                let m = scale.evaluate(hz, 440.0)?;
+                assert!(
+                    m.degree < scale.num_notes(),
+                    "{}: {hz} Hz gave degree {} of {}",
+                    scale.description(),
+                    m.degree,
+                    scale.num_notes()
+                );
             }
         }
         Ok(())
