@@ -19,6 +19,28 @@ const INHARMONICITY_NEG_JITTER_TOL: f64 = -1e-4;
 const INHARMONICITY_MAX_B: f64 = 0.05;
 const REGRESSION_DENOM_EPSILON: f64 = 1e-12;
 
+// Alias guard (see `DspAnalyzer::disambiguate_f0_seed`).
+
+/// Subharmonic divisors tried for a suspect seed, in order: octave, fifth,
+/// twelfth, double octave.
+const ALIAS_DIVISORS: [f64; 4] = [2.0, 1.5, 3.0, 4.0];
+/// Replacements allowed per frame. Two cover a double-octave alias (`4x` is
+/// `2x` of `2x`).
+const ALIAS_MAX_STEPS: usize = 2;
+/// A peak counts as "off-multiple" when it is further than this fraction of
+/// the current seed from every integer multiple of that seed. Such a peak
+/// proves the current seed cannot be the whole story.
+const ALIAS_OFF_MULTIPLE_TOLERANCE: f64 = 0.08;
+/// The candidate needs at least this many off-multiple peaks.
+const ALIAS_MIN_OFF_MULTIPLE_PEAKS: usize = 2;
+/// The candidate may find at most this many fewer peaks than the current seed.
+const ALIAS_MAX_PEAK_DEFICIT: usize = 1;
+/// The candidate's off-multiple peaks must carry at least this share of the
+/// current seed's total peak amplitude.
+const ALIAS_MIN_AMPLITUDE_SHARE: f64 = 0.15;
+/// The refined `f0` comes from the strongest peak among harmonics 1 to this.
+const ALIAS_REFINE_MAX_HARMONIC: usize = 3;
+
 /// Extracted spectral partial peak on a single frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PartialPeak {
@@ -79,6 +101,20 @@ pub struct DspAnalyzer {
     fft_buffer: Box<[Complex<f64>]>,
     fft_scratch: Box<[Complex<f64>]>,
     magnitude_spectrum: Box<[f64]>,
+}
+
+/// What the peaks found at the multiples of one candidate seed say about it.
+struct SeedEvidence {
+    /// Peaks found at the candidate's multiples.
+    peaks: usize,
+    /// Peaks that lie away from every multiple of the seed being replaced.
+    off_multiple_peaks: usize,
+    /// Summed amplitude of all peaks found.
+    total_amplitude: f64,
+    /// Summed amplitude of the off-multiple peaks.
+    off_multiple_amplitude: f64,
+    /// `f0` implied by the strongest of the first few peaks, if any was found.
+    refined_f0_hz: Option<f64>,
 }
 
 impl DspAnalyzer {
@@ -459,56 +495,56 @@ impl DspAnalyzer {
         }
     }
 
-    fn score_seed_candidate(
+    /// Looks for partial peaks at the multiples of `candidate_hz` and records
+    /// how well they fit. `reference_hz` is the seed the candidate would
+    /// replace; peaks are judged against its multiples.
+    fn gather_seed_evidence(
         &self,
-        f_cand: f64,
-        f_alias_ref: f64,
+        candidate_hz: f64,
+        reference_hz: f64,
         max_search_bin: usize,
         nyquist_freq_hz: f64,
         peak_threshold: f64,
-    ) -> Result<(usize, usize, f64, f64, Option<f64>), TruePitchError> {
-        let mut total_hits = 0_usize;
-        let mut non_alias_hits = 0_usize;
-        let mut total_amp = 0.0_f64;
-        let mut non_alias_amp = 0.0_f64;
-        let mut best_low_amp = 0.0_f64;
-        let mut refined_f0: Option<f64> = None;
+    ) -> Result<SeedEvidence, TruePitchError> {
+        let mut evidence = SeedEvidence {
+            peaks: 0,
+            off_multiple_peaks: 0,
+            total_amplitude: 0.0,
+            off_multiple_amplitude: 0.0,
+            refined_f0_hz: None,
+        };
+        let mut strongest_low_amplitude = 0.0_f64;
 
         for h in 1..=self.config.max_partials {
             let h_f64 = usize_to_f64(h)?;
-            let f_pred = h_f64 * f_cand;
-            if !f_pred.is_finite() || f_pred >= nyquist_freq_hz - self.df_hz {
+            let predicted_hz = h_f64 * candidate_hz;
+            if !predicted_hz.is_finite() || predicted_hz >= nyquist_freq_hz - self.df_hz {
                 break;
             }
 
-            let Some((freq_hz, amp)) =
-                self.find_harmonic_peak(f_pred, max_search_bin, peak_threshold)?
+            let Some((freq_hz, amplitude)) =
+                self.find_harmonic_peak(predicted_hz, max_search_bin, peak_threshold)?
             else {
                 continue;
             };
 
-            total_hits = total_hits.saturating_add(1);
-            total_amp += amp;
+            evidence.peaks = evidence.peaks.saturating_add(1);
+            evidence.total_amplitude += amplitude;
 
-            if h <= 3 && amp > best_low_amp {
-                best_low_amp = amp;
-                refined_f0 = Some(freq_hz / h_f64);
+            if h <= ALIAS_REFINE_MAX_HARMONIC && amplitude > strongest_low_amplitude {
+                strongest_low_amplitude = amplitude;
+                evidence.refined_f0_hz = Some(freq_hz / h_f64);
             }
 
-            let ratio = freq_hz / f_alias_ref;
-            if (ratio - ratio.round()).abs() > 0.08 {
-                non_alias_hits = non_alias_hits.saturating_add(1);
-                non_alias_amp += amp;
+            let multiples_of_reference = freq_hz / reference_hz;
+            let distance = (multiples_of_reference - multiples_of_reference.round()).abs();
+            if distance > ALIAS_OFF_MULTIPLE_TOLERANCE {
+                evidence.off_multiple_peaks = evidence.off_multiple_peaks.saturating_add(1);
+                evidence.off_multiple_amplitude += amplitude;
             }
         }
 
-        Ok((
-            total_hits,
-            non_alias_hits,
-            total_amp,
-            non_alias_amp,
-            refined_f0,
-        ))
+        Ok(evidence)
     }
 
     /// Corrects a seed that landed on an alias of the true fundamental.
@@ -529,57 +565,56 @@ impl DspAnalyzer {
         nyquist_freq_hz: f64,
         peak_threshold: f64,
     ) -> Result<f64, TruePitchError> {
-        let mut best_f0 = initial_seed_hz;
-        let (mut best_hits, _, mut best_amp, _, _) = self.score_seed_candidate(
-            best_f0,
-            best_f0,
+        let mut seed_hz = initial_seed_hz;
+        let mut current = self.gather_seed_evidence(
+            seed_hz,
+            seed_hz,
             max_search_bin,
             nyquist_freq_hz,
             peak_threshold,
         )?;
 
-        // At most two subharmonic steps suffice (e.g. 4x -> 2x -> 1x, or 3x -> 1x).
-        for _ in 0..2 {
-            let divisors = [2.0_f64, 1.5_f64, 3.0_f64, 4.0_f64];
-            let mut improved = false;
+        for _ in 0..ALIAS_MAX_STEPS {
+            let mut replaced = false;
 
-            for div in divisors {
-                let f_cand = best_f0 / div;
-                if !f_cand.is_finite() || f_cand < self.config.min_freq_hz {
+            for divisor in ALIAS_DIVISORS {
+                let candidate_hz = seed_hz / divisor;
+                if !candidate_hz.is_finite() || candidate_hz < self.config.min_freq_hz {
                     continue;
                 }
 
-                let (hits, non_alias_hits, amp, non_alias_amp, refined) = self
-                    .score_seed_candidate(
-                        f_cand,
-                        best_f0,
-                        max_search_bin,
-                        nyquist_freq_hz,
-                        peak_threshold,
-                    )?;
+                let candidate = self.gather_seed_evidence(
+                    candidate_hz,
+                    seed_hz,
+                    max_search_bin,
+                    nyquist_freq_hz,
+                    peak_threshold,
+                )?;
 
-                if non_alias_hits >= 2
-                    && hits >= MIN_VALID_PARTIALS
-                    && hits.saturating_add(1) >= best_hits
-                    && non_alias_amp >= 0.15 * best_amp
-                {
-                    let next_f0 = refined
-                        .filter(|f| *f >= self.config.min_freq_hz)
-                        .unwrap_or(f_cand);
-                    best_f0 = next_f0;
-                    best_hits = hits;
-                    best_amp = amp;
-                    improved = true;
-                    break;
+                let explains_enough = candidate.peaks >= MIN_VALID_PARTIALS
+                    && candidate.peaks.saturating_add(ALIAS_MAX_PEAK_DEFICIT) >= current.peaks;
+                let has_new_evidence = candidate.off_multiple_peaks >= ALIAS_MIN_OFF_MULTIPLE_PEAKS
+                    && candidate.off_multiple_amplitude
+                        >= ALIAS_MIN_AMPLITUDE_SHARE * current.total_amplitude;
+                if !(explains_enough && has_new_evidence) {
+                    continue;
                 }
+
+                seed_hz = candidate
+                    .refined_f0_hz
+                    .filter(|f| *f >= self.config.min_freq_hz)
+                    .unwrap_or(candidate_hz);
+                current = candidate;
+                replaced = true;
+                break;
             }
 
-            if !improved {
+            if !replaced {
                 break;
             }
         }
 
-        Ok(best_f0)
+        Ok(seed_hz)
     }
 
     fn find_best_local_peak(
