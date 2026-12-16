@@ -12,7 +12,7 @@ use std::cell::Cell;
 mod common;
 
 use common::{empty_partials, fill_stiff_string};
-use truepitch_core::{AnalyzerConfig, DspAnalyzer};
+use truepitch_core::{AnalyzerConfig, DspAnalyzer, ScalaScale, TruePitchError};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -146,7 +146,7 @@ fn repeated_frames_stay_allocation_free() -> TestResult {
     )?;
     let mut partials = empty_partials(cfg.max_partials);
 
-    let (results, events) = count_events(|| -> Result<(), truepitch_core::TruePitchError> {
+    let (results, events) = count_events(|| -> Result<(), TruePitchError> {
         for _ in 0..8 {
             analyzer.analyze_frame(&samples, &mut partials)?;
         }
@@ -154,5 +154,64 @@ fn repeated_frames_stay_allocation_free() -> TestResult {
     });
     results?;
     assert_eq!(events, 0, "8 frames touched the heap {events} time(s)");
+    Ok(())
+}
+
+const TWELVE_TET: &str =
+    "12-TET\n12\n100.0\n200.0\n300.0\n400.0\n500.0\n600.0\n700.0\n800.0\n900.0\n1000.0\n1100.0\n1200.0\n";
+
+#[test]
+fn scale_evaluate_does_not_allocate() -> TestResult {
+    let scale = ScalaScale::parse(TWELVE_TET)?;
+
+    let (results, events) = count_events(|| -> Result<(), TruePitchError> {
+        // Several octaves, and a few cents either side of an octave line.
+        for hz in [27.5, 87.31, 439.0, 440.0, 441.0, 879.0, 880.0, 1760.0] {
+            scale.evaluate(hz, 440.0)?;
+        }
+        Ok(())
+    });
+    results?;
+    assert_eq!(events, 0, "evaluate touched the heap {events} time(s)");
+
+    // The error path is part of the hot path too: a bad root is reported with
+    // a static message, not a formatted one.
+    let (bad, events) = count_events(|| scale.evaluate(440.0, -1.0));
+    assert!(matches!(bad, Err(TruePitchError::InvalidArgument(_))));
+    assert_eq!(
+        events, 0,
+        "evaluate's error path touched the heap {events} time(s)"
+    );
+    Ok(())
+}
+
+#[test]
+fn analyze_and_tune_does_not_allocate() -> TestResult {
+    let cfg = low_string_config();
+    let mut analyzer = DspAnalyzer::new(cfg)?;
+    let scale = ScalaScale::parse(TWELVE_TET)?;
+    let mut samples = vec![0.0_f64; cfg.frame_size];
+    fill_stiff_string(
+        &mut samples,
+        cfg.sample_rate_hz,
+        87.31,
+        0.0003,
+        &GUITAR_F2_AMPS,
+    )?;
+    let mut partials = empty_partials(cfg.max_partials);
+
+    let (result, events) =
+        count_events(|| analyzer.analyze_and_tune(&samples, &mut partials, &scale, 440.0));
+    let (_analysis, reading) = result?;
+
+    assert_eq!(
+        events, 0,
+        "analyze_and_tune touched the heap {events} time(s)"
+    );
+    // F2 is 28 semitones below A4, so it is degree 8 of the 12 (-28 mod 12),
+    // and its target is F2 itself, 87.307 Hz.
+    assert_eq!(reading.degree, 8, "{reading:?}");
+    assert!((reading.target_hz - 87.307).abs() < 0.01, "{reading:?}");
+    assert!(reading.cents_offset.abs() < 5.0, "{reading:?}");
     Ok(())
 }

@@ -911,6 +911,18 @@ mod tests {
         }
     }
 
+    /// The setup the web app uses: 48 kHz, 16384-sample frames, down to 40 Hz.
+    fn low_string_config() -> AnalyzerConfig {
+        AnalyzerConfig {
+            sample_rate_hz: 48000.0,
+            frame_size: 16384,
+            min_freq_hz: 40.0,
+            max_freq_hz: 1500.0,
+            max_partials: 8,
+            noise_floor_db: -65.0,
+        }
+    }
+
     fn empty_partials(len: usize) -> Vec<PartialPeak> {
         vec![
             PartialPeak {
@@ -1068,14 +1080,7 @@ mod tests {
 
     #[test]
     fn recovers_low_guitar_f2_when_fundamental_is_heavily_attenuated() -> TestResult {
-        let cfg = AnalyzerConfig {
-            sample_rate_hz: 48000.0,
-            frame_size: 16384,
-            min_freq_hz: 40.0,
-            max_freq_hz: 1500.0,
-            max_partials: 8,
-            noise_floor_db: -65.0,
-        };
+        let cfg = low_string_config();
         let mut analyzer = DspAnalyzer::new(cfg)?;
         let f0 = 87.31_f64;
         let b = 0.0003_f64;
@@ -1103,14 +1108,7 @@ mod tests {
 
     #[test]
     fn recovers_low_bass_f1_when_h1_and_h2_are_rolled_off() -> TestResult {
-        let cfg = AnalyzerConfig {
-            sample_rate_hz: 48000.0,
-            frame_size: 16384,
-            min_freq_hz: 40.0,
-            max_freq_hz: 1500.0,
-            max_partials: 8,
-            noise_floor_db: -65.0,
-        };
+        let cfg = low_string_config();
         let mut analyzer = DspAnalyzer::new(cfg)?;
         let f0 = 43.65_f64;
         let b = 0.0002_f64;
@@ -1136,14 +1134,7 @@ mod tests {
 
     #[test]
     fn does_not_drop_octave_on_clean_f3_signal() -> TestResult {
-        let cfg = AnalyzerConfig {
-            sample_rate_hz: 48000.0,
-            frame_size: 16384,
-            min_freq_hz: 40.0,
-            max_freq_hz: 1500.0,
-            max_partials: 8,
-            noise_floor_db: -65.0,
-        };
+        let cfg = low_string_config();
         let mut analyzer = DspAnalyzer::new(cfg)?;
         let f0 = 174.61_f64;
         let b = 0.0003_f64;
@@ -1169,14 +1160,7 @@ mod tests {
 
     #[test]
     fn recovers_low_bass_f1_when_fundamental_is_heavily_attenuated() -> TestResult {
-        let cfg = AnalyzerConfig {
-            sample_rate_hz: 48000.0,
-            frame_size: 16384,
-            min_freq_hz: 40.0,
-            max_freq_hz: 1500.0,
-            max_partials: 8,
-            noise_floor_db: -65.0,
-        };
+        let cfg = low_string_config();
         let mut analyzer = DspAnalyzer::new(cfg)?;
         let f0 = 43.65_f64;
         let b = 0.0002_f64;

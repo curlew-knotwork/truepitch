@@ -118,17 +118,21 @@ impl AnalyzerConfig {
 mod tests {
     use super::*;
 
-    #[test]
-    fn default_config_is_valid() -> Result<(), &'static str> {
-        let cfg = AnalyzerConfig::default();
-        if cfg.validate().is_err() {
-            return Err("expected default AnalyzerConfig to pass validation");
-        }
-        Ok(())
+    fn assert_rejected(cfg: AnalyzerConfig) {
+        let result = cfg.validate();
+        assert!(
+            matches!(result, Err(TruePitchError::InvalidConfig(_))),
+            "expected InvalidConfig for {cfg:?}, got {result:?}"
+        );
     }
 
     #[test]
-    fn boundary_configs_are_valid() -> Result<(), &'static str> {
+    fn default_config_is_valid() {
+        assert_eq!(AnalyzerConfig::default().validate(), Ok(()));
+    }
+
+    #[test]
+    fn the_edges_of_every_range_are_valid() {
         let lower = AnalyzerConfig {
             sample_rate_hz: MIN_SAMPLE_RATE_HZ,
             frame_size: MIN_FRAME_SIZE,
@@ -137,12 +141,7 @@ mod tests {
             max_partials: MIN_PARTIALS,
             noise_floor_db: -0.01,
         };
-        lower
-            .validate()
-            .map_err(|_| "expected lower boundary config to pass")?;
-        if lower.frame_size != MIN_FRAME_SIZE {
-            return Err("unexpected lower frame_size");
-        }
+        assert_eq!(lower.validate(), Ok(()), "{lower:?}");
 
         let upper = AnalyzerConfig {
             sample_rate_hz: MAX_SAMPLE_RATE_HZ,
@@ -152,131 +151,77 @@ mod tests {
             max_partials: MAX_PARTIALS,
             noise_floor_db: -140.0,
         };
-        upper
-            .validate()
-            .map_err(|_| "expected upper boundary config to pass")?;
-        if (upper.sample_rate_hz - MAX_SAMPLE_RATE_HZ).abs() > 1e-9 {
-            return Err("unexpected upper sample_rate_hz");
-        }
-
-        Ok(())
+        assert_eq!(upper.validate(), Ok(()), "{upper:?}");
     }
 
     #[test]
-    fn rejects_invalid_sample_rate_and_non_finite() -> Result<(), &'static str> {
-        let cases = [
-            AnalyzerConfig {
-                sample_rate_hz: 7_999.99,
+    fn rejects_a_bad_sample_rate() {
+        for sample_rate_hz in [
+            7_999.99,
+            192_000.01,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ] {
+            assert_rejected(AnalyzerConfig {
+                sample_rate_hz,
                 ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                sample_rate_hz: 192_000.01,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                sample_rate_hz: f64::NAN,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                sample_rate_hz: f64::INFINITY,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                sample_rate_hz: f64::NEG_INFINITY,
-                ..AnalyzerConfig::default()
-            },
-        ];
-
-        for cfg in cases {
-            match cfg.validate() {
-                Err(TruePitchError::InvalidConfig(_)) => {}
-                _ => return Err("expected InvalidConfig for sample_rate_hz"),
-            }
+            });
         }
-        Ok(())
     }
 
     #[test]
-    fn rejects_invalid_frame_size() -> Result<(), &'static str> {
-        let cases = [128_usize, 32_768_usize, 0_usize, 1_000_usize, 3_000_usize];
-        for frame_size in cases {
-            let cfg = AnalyzerConfig {
+    fn rejects_a_frame_size_that_is_not_a_power_of_two_in_range() {
+        for frame_size in [0, 128, 1_000, 3_000, 32_768] {
+            assert_rejected(AnalyzerConfig {
                 frame_size,
                 ..AnalyzerConfig::default()
-            };
-            match cfg.validate() {
-                Err(TruePitchError::InvalidConfig(_)) => {}
-                _ => return Err("expected InvalidConfig for frame_size"),
-            }
+            });
         }
-        Ok(())
     }
 
     #[test]
-    fn rejects_invalid_frequency_bounds_partials_and_noise_floor() -> Result<(), &'static str> {
-        let invalid_configs = [
-            AnalyzerConfig {
-                min_freq_hz: 0.0,
+    fn rejects_bad_frequency_bounds() {
+        let bad_min = [0.0, -10.0, f64::NAN];
+        for min_freq_hz in bad_min {
+            assert_rejected(AnalyzerConfig {
+                min_freq_hz,
                 ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                min_freq_hz: -10.0,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                min_freq_hz: f64::NAN,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                min_freq_hz: 2_000.0,
-                max_freq_hz: 2_000.0,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                min_freq_hz: 2_500.0,
-                max_freq_hz: 2_000.0,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                max_freq_hz: 24_000.0,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                max_freq_hz: f64::INFINITY,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                max_partials: 2,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                max_partials: 17,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                noise_floor_db: 0.0,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                noise_floor_db: 3.0,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                noise_floor_db: f64::NEG_INFINITY,
-                ..AnalyzerConfig::default()
-            },
-            AnalyzerConfig {
-                noise_floor_db: f64::NAN,
-                ..AnalyzerConfig::default()
-            },
-        ];
-
-        for cfg in invalid_configs {
-            match cfg.validate() {
-                Err(TruePitchError::InvalidConfig(_)) => {}
-                _ => return Err("expected InvalidConfig"),
-            }
+            });
         }
-        Ok(())
+        // `max` must be above `min` and below Nyquist (24 kHz at the default rate).
+        let bad_bounds = [
+            (2_000.0, 2_000.0),
+            (2_500.0, 2_000.0),
+            (50.0, 24_000.0),
+            (50.0, f64::INFINITY),
+        ];
+        for (min_freq_hz, max_freq_hz) in bad_bounds {
+            assert_rejected(AnalyzerConfig {
+                min_freq_hz,
+                max_freq_hz,
+                ..AnalyzerConfig::default()
+            });
+        }
+    }
+
+    #[test]
+    fn rejects_a_partial_count_outside_3_to_16() {
+        for max_partials in [0, 2, 17] {
+            assert_rejected(AnalyzerConfig {
+                max_partials,
+                ..AnalyzerConfig::default()
+            });
+        }
+    }
+
+    #[test]
+    fn rejects_a_noise_floor_that_is_not_a_finite_negative_number() {
+        for noise_floor_db in [0.0, 3.0, f64::NEG_INFINITY, f64::NAN] {
+            assert_rejected(AnalyzerConfig {
+                noise_floor_db,
+                ..AnalyzerConfig::default()
+            });
+        }
     }
 }

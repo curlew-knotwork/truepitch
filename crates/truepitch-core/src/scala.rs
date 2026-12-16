@@ -299,7 +299,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_valid_scl_with_ratios_cents_integer_and_comments() -> Result<(), &'static str> {
+    fn parses_valid_scl_with_ratios_cents_integer_and_comments() -> Result<(), TruePitchError> {
         let scl = r#"
 ! Test scale with comments
 Just Five-Limit Fragment
@@ -311,21 +311,19 @@ Just Five-Limit Fragment
 3/2 major fifth
 2 ! octave as bare integer
 "#;
-        let scale = ScalaScale::parse(scl).map_err(|_| "expected valid ScalaScale::parse")?;
-        if scale.description() != "Just Five-Limit Fragment" {
-            return Err("unexpected scale description");
-        }
-        if scale.num_notes() != 4 {
-            return Err("unexpected note count");
-        }
-        if (scale.period_ratio() - 2.0).abs() > 1e-12 {
-            return Err("unexpected period ratio");
-        }
+        let scale = ScalaScale::parse(scl)?;
+        assert_eq!(scale.description(), "Just Five-Limit Fragment");
+        assert_eq!(scale.num_notes(), 4);
+        assert!(
+            (scale.period_ratio() - 2.0).abs() < 1e-12,
+            "period ratio {}",
+            scale.period_ratio()
+        );
         Ok(())
     }
 
     #[test]
-    fn rejects_malformed_scl_inputs() -> Result<(), &'static str> {
+    fn rejects_malformed_scl_inputs() {
         let bad_scales = [
             "",
             "! only comments",
@@ -341,14 +339,13 @@ Just Five-Limit Fragment
             "Title\n1\n-50.0\n",
             "Title\n1\nnan\n",
         ];
-
         for raw in bad_scales {
-            match ScalaScale::parse(raw) {
-                Err(TruePitchError::ScalaParseError(_)) => {}
-                _ => return Err("expected ScalaParseError for malformed scale"),
-            }
+            let result = ScalaScale::parse(raw);
+            assert!(
+                matches!(result, Err(TruePitchError::ScalaParseError(_))),
+                "{raw:?} should be rejected, got {result:?}"
+            );
         }
-        Ok(())
     }
 
     const TWELVE_TET: &str =
@@ -411,46 +408,39 @@ Just Five-Limit Fragment
     }
 
     #[test]
-    fn evaluates_pitch_across_octaves_and_cents_offset() -> Result<(), &'static str> {
-        let scl = "12-TET\n12\n100.0\n200.0\n300.0\n400.0\n500.0\n600.0\n700.0\n800.0\n900.0\n1000.0\n1100.0\n1200.0\n";
-        let scale = ScalaScale::parse(scl).map_err(|_| "expected 12-TET parse to succeed")?;
+    fn evaluates_pitch_across_octaves_and_cents_offset() -> Result<(), TruePitchError> {
+        let scale = ScalaScale::parse(TWELVE_TET)?;
 
-        // Exact A4 at 440 Hz with root A4 = 440 Hz -> degree 0, ~0 cents offset.
-        let exact = scale
-            .evaluate(440.0, 440.0)
-            .map_err(|_| "expected evaluate to succeed")?;
-        if exact.degree != 0 {
-            return Err("expected degree 0 for exact root");
-        }
-        if exact.cents_offset.abs() > 1e-6 {
-            return Err("expected ~0 cents offset for exact root");
-        }
+        let root = scale.evaluate(440.0, 440.0)?;
+        assert_eq!(root.degree, 0);
+        assert!(root.cents_offset.abs() < 1e-6, "{root:?}");
 
-        // One octave above (880 Hz) with +15 cents sharp: nearest degree is 0 (880 Hz), offset ~ +15.0 cents.
-        let sharp_octave = 880.0 * (15.0_f64 / 1200.0).exp2();
-        let m_sharp = scale
-            .evaluate(sharp_octave, 440.0)
-            .map_err(|_| "expected sharp octave evaluate to succeed")?;
-        if m_sharp.degree != 0 {
-            return Err("expected degree 0 for octave-folded pitch");
-        }
-        if (m_sharp.target_hz - 880.0).abs() > 1e-6 {
-            return Err("unexpected target_hz for octave-folded pitch");
-        }
-        if (m_sharp.cents_offset - 15.0).abs() > 1e-6 {
-            return Err("unexpected cents_offset for +15 cents pitch");
-        }
+        // An octave up and 15 cents sharp is still degree 0, 15 cents off 880 Hz.
+        let sharp = scale.evaluate(880.0 * (15.0_f64 / 1200.0).exp2(), 440.0)?;
+        assert_eq!(sharp.degree, 0);
+        assert!((sharp.target_hz - 880.0).abs() < 1e-6, "{sharp:?}");
+        assert!((sharp.cents_offset - 15.0).abs() < 1e-6, "{sharp:?}");
+        Ok(())
+    }
 
-        // Invalid input frequencies must fail with InvalidArgument.
-        match scale.evaluate(0.0, 440.0) {
-            Err(TruePitchError::InvalidArgument(_)) => {}
-            _ => return Err("expected InvalidArgument for zero freq_hz"),
+    #[test]
+    fn rejects_a_frequency_or_root_that_is_not_positive_and_finite() -> Result<(), TruePitchError> {
+        let scale = ScalaScale::parse(TWELVE_TET)?;
+        let bad = [
+            (0.0, 440.0),
+            (-1.0, 440.0),
+            (f64::NAN, 440.0),
+            (440.0, 0.0),
+            (440.0, -10.0),
+            (440.0, f64::INFINITY),
+        ];
+        for (freq_hz, root_hz) in bad {
+            let result = scale.evaluate(freq_hz, root_hz);
+            assert!(
+                matches!(result, Err(TruePitchError::InvalidArgument(_))),
+                "evaluate({freq_hz}, {root_hz}) gave {result:?}"
+            );
         }
-        match scale.evaluate(440.0, -10.0) {
-            Err(TruePitchError::InvalidArgument(_)) => {}
-            _ => return Err("expected InvalidArgument for negative root_hz"),
-        }
-
         Ok(())
     }
 }
