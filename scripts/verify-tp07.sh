@@ -31,6 +31,7 @@ if command -v node >/dev/null 2>&1; then
     echo "==> 5. Web harness JS syntax check"
     node --check web-harness/pitch-worklet.js
     node --check web-harness/main.js
+    node --check web-harness/worklet-polyfills.js
   fi
 fi
 
