@@ -69,9 +69,10 @@ $$\Delta c = 1200 \cdot \log_2\!\left(\frac{f_{\text{meas}}}{f_{\text{target}}}\
 * **Period Folding & Matching:** The final ratio defines the scale's period (`period_ratio`). `evaluate(freq_hz, root_hz)` validates finite positive inputs, folds $\log_2$ pitch distance in cents across `period_ratio`, finds the nearest scale degree (including octave wrap to degree `0`), and returns `ScaleMatch { degree, target_hz, cents_offset }`.
 
 ### 2.5 Spectral Peak and $f_0$ Seed Estimation
-1. **Window & FFT:** Apply a symmetric Hann window to the `frame_size` input samples and compute the real-to-complex FFT magnitude spectrum ($\Delta f_{\text{bin}} = f_s / N_{\text{frame}}$).
-2. **Coarse $f_0$ Seed (HPS):** Compute the Harmonic Product Spectrum over downsampled factors $r \in \{1, 2, 3, 4\}$ within `[min_freq_hz, max_freq_hz]`, pick the peak bin, and refine with 3-point parabolic interpolation on log-magnitudes to obtain $f_{0,\text{seed}}$.
-3. **Partial Tracking ($n = 1 \dots N$):** For partials up to `max_partials` below Nyquist, search near $n \cdot f_{0,\text{seed}}$ (within $\pm 3\%$ or at least $\pm 2$ FFT bins) for local spectral peaks above `noise_floor_db` and refine each peak with 3-point parabolic interpolation.
+1. **Window & FFT:** Apply a periodic Hann window to the `frame_size` input samples and compute the real-to-complex FFT magnitude spectrum ($\Delta f_{\text{bin}} = f_s / N_{\text{frame}}$).
+2. **Coarse $f_0$ Seed (HPS):** For every candidate fundamental bin $k$ in `[min_freq_hz, max_freq_hz]`, score the spectrum at its harmonics $k, 2k, \dots, H_k k$ (at most `min(max_partials, 6)` of them, and at least 2) with a $1/h$-weighted mean of log-magnitudes, so lower harmonics count more. Pick the best bin and refine it with 3-point parabolic interpolation on the **linear** magnitudes to obtain $f_{0,\text{seed}}$.
+3. **Alias Guard:** When the fundamental is weak, the HPS vote can land on an alias: an octave ($2\times$, $4\times$) or a fifth ($1.5\times$, $3\times$) above the true $f_0$. For each divisor $d \in \{2, 1.5, 3, 4\}$, in that order, the candidate $f_{0,\text{seed}} / d$ (skipped below `min_freq_hz`) is scored by the partial peaks found at its multiples, using the peak search of item 4. The first candidate that meets all four conditions replaces the seed: (a) it finds at least 3 peaks; (b) at least 2 of them lie more than $0.08 \cdot f_{0,\text{seed}}$ from an integer multiple of the current seed; (c) it finds at most one peak fewer than the current seed; (d) its off-multiple peaks carry at least 15% of the current seed's total peak amplitude. The replacement value is the frequency of the strongest peak among the candidate's harmonics 1 to 3, divided by that harmonic number; if that is below `min_freq_hz` or no such peak exists, the candidate $f_{0,\text{seed}} / d$ itself is used. At most two replacements are made per frame, which covers $4\times$ as $2\times$ of $2\times$. There is no frequency limit.
+4. **Partial Tracking ($n = 1 \dots N$):** For partials up to `max_partials` below Nyquist, search near $n \cdot f_{0,\text{seed}}$ (within $\pm 3\%$ or at least $\pm 2$ FFT bins) for local spectral peaks above `noise_floor_db` and refine each peak with 3-point parabolic interpolation.
 
 ---
 
@@ -104,6 +105,24 @@ Every milestone commit across `truepitch-core` and `truepitch-wasm` must pass al
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check -p truepitch-wasm --target wasm32-unknown-unknown
+```
+
+### 4.1 Measured Accuracy
+
+Measured on clean (noiseless) synthetic stiff strings: 7 notes from 82.41 Hz to 440 Hz, $B \in \{0,\ 3 \times 10^{-4},\ 10^{-3}\}$, 8 partials of decreasing amplitude, `min_freq_hz = 40.0`, `max_freq_hz = 1500.0`, `max_partials = 8`. Error is $|1200 \log_2(\hat f_0 / f_0)|$ for the `f0_hz` returned by `analyze_frame`. That is 21 frames per row. Worst and mean cover the frames that returned a result.
+
+| Sample rate | Frame size | Bin spacing | Worst error | Mean error | Frames that returned an error |
+|---|---|---|---|---|---|
+| 44100 Hz | 16384 | 2.69 Hz | 1.21 cents | 0.55 cents | 0 of 21 |
+| 48000 Hz | 16384 | 2.93 Hz | 1.75 cents | 0.61 cents | 0 of 21 |
+| 44100 Hz | 8192 | 5.38 Hz | 2.48 cents | 1.14 cents | 0 of 21 |
+| 48000 Hz | 8192 | 5.86 Hz | 3.36 cents | 1.25 cents | 1 of 21 |
+| 44100 Hz | 4096 | 10.77 Hz | 4.99 cents | 2.39 cents | 2 of 21 |
+| 48000 Hz | 4096 | 11.72 Hz | 3.26 cents | 1.82 cents | 1 of 21 |
+
+`crates/truepitch-core/tests/accuracy.rs` guards the 16384-sample rows. Smaller frames are less accurate and sometimes return an error, which is why the web app uses 16384.
+
+Not measured: pure tones, real instrument recordings, and heavy noise. The 0.15-cent figure in the TP-05 ticket has no test, and the stiff-string results above are looser than that.
 
 ---
 
@@ -112,7 +131,7 @@ cargo check -p truepitch-wasm --target wasm32-unknown-unknown
 ### 5.1 Types & Ownership
 - `PartialPeak`: `harmonic_number: usize` (1-based), `frequency_hz: f64`, `amplitude: f64`.
 - `FrameAnalysis`: `rms_db: f64`, `f0_seed_hz: f64`, `partial_count: usize`.
-- `DspAnalyzer`: holds `AnalyzerConfig`, `Arc<dyn Fft<f64>>`, `df_hz: f64`, `coherent_norm: f64`, and pre-allocated buffers (`window`, `fft_buffer`, `fft_scratch`, `magnitude_spectrum`, `hps_scores`).
+- `DspAnalyzer`: holds `AnalyzerConfig`, `Arc<dyn Fft<f64>>`, `df_hz: f64`, `coherent_norm: f64`, and pre-allocated buffers (`window`, `fft_buffer`, `fft_scratch`, `magnitude_spectrum`).
 - `DspAnalyzer::new(config: AnalyzerConfig) -> Result<Self, TruePitchError>` validates `config`, plans the forward `f64` FFT once, computes the periodic Hann window and normalization constant, and pre-allocates all scratch/spectral buffers.
 - `DspAnalyzer::extract_partials(&mut self, samples: &[f64], partials_out: &mut [PartialPeak]) -> Result<FrameAnalysis, TruePitchError>` performs **zero heap allocations** and uses no `unsafe`, `unwrap`/`expect`/`panic!`, or unchecked slice indexing.
 
@@ -120,8 +139,9 @@ cargo check -p truepitch-wasm --target wasm32-unknown-unknown
 1. **Slice lengths:** Return `Err(TruePitchError::FrameLengthMismatch)` if `samples.len() != config.frame_size` or `partials_out.len() < config.max_partials`.
 2. **Finiteness, RMS & windowing:** Single pass checks `sample.is_finite()` (else `Err(TruePitchError::NonFiniteInput)`), accumulates sum of squares, and writes `Complex::new(sample * w[n], 0.0)` into `fft_buffer`. Computes `rms = (sum_sq / n_f64).sqrt()`; rejects non-positive/non-finite `rms` or `20.0 * rms.log10() < config.noise_floor_db` with `Err(TruePitchError::SignalBelowNoiseFloor)`.
 3. **FFT & magnitude spectrum:** Runs `fft.process_with_scratch(&mut fft_buffer, &mut fft_scratch)` and fills `magnitude_spectrum[0..=N/2]` scaled by `coherent_norm` (`0.5 * coherent_norm` on DC and Nyquist bins). Rejects non-finite magnitudes with `Err(TruePitchError::NonFiniteInput)`.
-4. **Log-HPS $f_0$ seed:** Evaluates candidate fundamental bins in `[ceil(min_freq_hz / df), floor(max_freq_hz / df)]` clamped to `[1, N/2 - 1]`. Uses up to `h_cap = config.max_partials.min(6)` harmonics with `H_k = min(h_cap, ((N/2 - 1) / k))` (requiring `H_k >= 2`) and length-normalized log score `(1 / H_k) * sum_{h=1..=H_k} ln(mag[h * k] + 1e-12)`. Refines best bin with 3-point parabolic interpolation (`delta` clamped to `[-0.5, 0.5]`) and checks `f0_seed_hz` lies within `[config.min_freq_hz, config.max_freq_hz]`; otherwise returns `Err(TruePitchError::InsufficientPartials)`.
-5. **Partial peak extraction:** Computes mean interior magnitude `mean_mag` and sets `peak_threshold = (2.0 * mean_mag).max(f64::MIN_POSITIVE)`. For each harmonic `h` in `1..=config.max_partials` with `h * f0_seed_hz < 0.5 * sample_rate_hz - df_hz`, searches `[k_start, k_end]` with half-width `max(2, round(0.03 * f_pred / df_hz))` for strict local maxima (`mag[k] >= mag[k - 1]` and `mag[k] >= mag[k + 1]`) meeting `peak_threshold`. Refines each matched peak with 3-point parabolic interpolation (falling back to `delta = 0.0` unless concave-down `alpha - 2.0 * beta + gamma < -1e-15 * beta`). Requires `partial_count >= 3` (else `Err(TruePitchError::InsufficientPartials)`).
+4. **Log-HPS $f_0$ seed:** Evaluates candidate fundamental bins in `[ceil(min_freq_hz / df), floor(max_freq_hz / df)]` clamped to `[1, N/2 - 1]`. Uses up to `h_cap = config.max_partials.min(6)` harmonics with `H_k = min(h_cap, ((N/2 - 1) / k))` (requiring `H_k >= 2`) and the `1/h`-weighted mean log score `sum_{h=1..=H_k} (1/h) * ln(mag[h * k] + 1e-6) / sum_{h=1..=H_k} (1/h)`. Refines best bin with 3-point parabolic interpolation on linear magnitudes (`delta` clamped to `[-0.5, 0.5]`) and checks `f0_seed_hz` lies within `[config.min_freq_hz, config.max_freq_hz]`; otherwise returns `Err(TruePitchError::InsufficientPartials)`.
+   - **4a. Alias guard:** Applies section 2.5 item 3 to the seed, using the `peak_threshold` defined in step 5, before partials are extracted. Performs no heap allocation.
+5. **Partial peak extraction:** Computes mean interior magnitude `mean_mag` and sets `peak_threshold = (2.0 * mean_mag).max(f64::MIN_POSITIVE)`. For each harmonic `h` in `1..=config.max_partials` with `h * f0_seed_hz < 0.5 * sample_rate_hz - df_hz`, searches `[k_start, k_end]` with half-width `max(2, round(0.03 * f_pred / df_hz))` for local maxima (`mag[k] >= mag[k - 1]` and `mag[k] >= mag[k + 1]`) meeting `peak_threshold`, keeping the strongest. Refines each matched peak with 3-point parabolic interpolation (falling back to `delta = 0.0` unless concave-down `alpha - 2.0 * beta + gamma < -1e-15 * beta`). Requires `partial_count >= 3` (else `Err(TruePitchError::InsufficientPartials)`).
 
 ---
 

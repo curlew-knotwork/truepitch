@@ -30,7 +30,7 @@ Rules for all tickets:
 ## TP-05: Frame Pre-Checks, RMS, and Fundamental (`f0`) Estimation
 - **Spec ref:** `SPEC.md` Sections 2.1, 2.5, 3.2-3.3, 4
 - **Scope:** Implement input validation (`NonFiniteInput`, `FrameLengthMismatch`, `SignalBelowNoiseFloor`), RMS calculation in dBFS, symmetric Hann-windowed FFT magnitude spectrum, and Harmonic Product Spectrum (HPS, factors `r` in `{1, 2, 3, 4}`) + 3-point parabolic interpolation for `f0` in `[min_freq_hz, max_freq_hz]`. Include a deterministic test signal generator (`#[cfg(test)]`).
-- **Tests:** Reject `NaN`/`Inf`, wrong buffer lengths, and quiet/silent frames; recover pure tones and missing-fundamental harmonic tones across `[65.0, 1000.0] Hz` within `0.15` cents; assert zero heap allocations.
+- **Tests:** Reject `NaN`/`Inf`, wrong buffer lengths, and quiet/silent frames; recover pure tones and missing-fundamental harmonic tones across `[65.0, 1000.0] Hz` within `0.15` cents; assert zero heap allocations. (The `0.15`-cent tolerance has no test; `SPEC.md` section 4.1 records the accuracy actually measured.)
 
 ## TP-06: Partial Peak Extraction and Weighted Inharmonicity (`B`) Fit
 - **Spec ref:** `SPEC.md` Sections 2.1-2.2, 2.5, 3.2-3.3, 4
