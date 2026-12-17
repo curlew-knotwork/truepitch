@@ -165,6 +165,7 @@ Fed a synthetic 110 Hz string with `B = 0.0004`, this prints `110.06 Hz, degree 
 | `web/` | The offline PWA and its `AudioWorklet`. |
 | `web-harness/` | A page that plays a WAV file through the same worklet, for testing without a microphone. |
 | `scripts/` | Helpers for the Makefile: local server, WAV conversion, verification. |
+| [`docs/`](docs/README.md) | For developers and coding agents: the architecture and its decisions, how LLM-assisted work was done and checked here, and the reviewer prompts. |
 | [`BACKGROUND.md`](BACKGROUND.md) | Terms, concepts and references for newcomers to tuning and string acoustics. |
 | [`SPEC.md`](SPEC.md) | How the code behaves, including measured accuracy. |
 | [`BACKLOG.md`](BACKLOG.md) | What is done and what is next. |
