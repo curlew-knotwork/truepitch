@@ -143,7 +143,7 @@ async function validateSclText(sclText) {
   }
   let probe = null;
   try {
-    probe = new WasmPitchSession(48000, 8192, 40.0, 1500.0, 8, settings.noiseFloorDb, sclText);
+    probe = new WasmPitchSession(48000, 8192, 28.0, 1500.0, 8, settings.noiseFloorDb, sclText);
   } finally {
     probe?.free();
   }
@@ -212,7 +212,7 @@ function resetReadout() {
 
 function workletConfigPayload() {
   return {
-    minFreqHz: 40.0,
+    minFreqHz: 28.0,
     maxFreqHz: 1500.0,
     maxPartials: 8,
     noiseFloorDb: settings.noiseFloorDb,

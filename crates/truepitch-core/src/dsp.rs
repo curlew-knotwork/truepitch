@@ -911,12 +911,12 @@ mod tests {
         }
     }
 
-    /// The setup the web app uses: 48 kHz, 16384-sample frames, down to 40 Hz.
+    /// The setup the web app uses: 48 kHz, 16384-sample frames, down to 28 Hz.
     fn low_string_config() -> AnalyzerConfig {
         AnalyzerConfig {
             sample_rate_hz: 48000.0,
             frame_size: 16384,
-            min_freq_hz: 40.0,
+            min_freq_hz: 28.0,
             max_freq_hz: 1500.0,
             max_partials: 8,
             noise_floor_db: -65.0,

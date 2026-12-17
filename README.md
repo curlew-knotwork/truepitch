@@ -65,7 +65,7 @@ Open <http://127.0.0.1:8080/> and press **Start Tuner**. The browser asks for mi
 
    Your choices are saved in your browser's local storage, on your device.
 
-The tuner looks for fundamentals from 40 Hz to 1500 Hz. That covers a 4-string bass (low E is 41 Hz) up to the top of a guitar neck, but not a 5-string bass low B (31 Hz).
+The tuner looks for fundamentals from 28 Hz to 1500 Hz. That covers a 5-string bass (low B is 30.9 Hz) up to the top of a guitar neck. A string tuned more than about 2 semitones below a standard low B falls under the limit and is read an octave high.
 
 ### Offline use
 
@@ -85,9 +85,9 @@ After the first load, a service worker keeps the app's files so it can start wit
 - **One note at a time.** Chords and several strings ringing together will confuse it.
 - **A pure tone shows "Searching".** The fit needs at least 3 overtones, so a sine wave, a tuning fork or a very mellow tone will not give a reading.
 - **Slow to respond.** Each reading uses about 0.34 seconds of sound. A pluck that dies away quickly may never produce one.
-- **Limited range.** Fundamentals below 40 Hz or above 1500 Hz are not found, which leaves out the top of a piano.
+- **Limited range.** Fundamentals below 28 Hz or above 1500 Hz are not found, which leaves out the top of a piano and a bass tuned lower than low B. A note just under the limit is not rejected: it is read an octave high, with no warning.
 - **It can be fooled by noise.** The fit looks for a stiffness curve through whatever peaks it finds, and nothing yet checks how good the fit is. In one test, about half of the frames of pure white noise produced a confident reading of about 44 Hz. In a noisy room, trust the **Partials** count and the **Quiet** badge, and raise the noise floor. This is tracked as TP-11 in [`BACKLOG.md`](BACKLOG.md).
-- **Fixed internal settings.** The app always uses 16384-sample frames, 8 overtones and a 40 to 1500 Hz search range.
+- **Fixed internal settings.** The app always uses 16384-sample frames, 8 overtones and a 28 to 1500 Hz search range.
 
 **Octave and fifth mistakes**
 - When a string's fundamental is much weaker than its overtones, simple pitch detection reads an octave or a fifth too high. TruePitch has a guard against this. Its thresholds were tuned on synthetic strings and one recording, so some real strings may still be misread.
@@ -129,7 +129,7 @@ fn tune(samples: &[f64]) -> Result<(), TruePitchError> {
     let config = AnalyzerConfig {
         sample_rate_hz: 48_000.0,
         frame_size: 16_384,
-        min_freq_hz: 40.0,
+        min_freq_hz: 28.0,
         max_freq_hz: 1_500.0,
         max_partials: 8,
         noise_floor_db: -65.0,

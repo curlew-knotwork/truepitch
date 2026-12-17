@@ -42,7 +42,7 @@ class TruePitchWorkletProcessor extends AudioWorkletProcessor {
             this.session = new WasmPitchSession(
               this.sampleRateHz,
               this.frameSize,
-              msg.minFreqHz ?? 40.0,
+              msg.minFreqHz ?? 28.0,
               msg.maxFreqHz ?? 1000.0,
               msg.maxPartials ?? 8,
               msg.noiseFloorDb ?? -65.0,

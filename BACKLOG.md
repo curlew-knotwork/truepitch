@@ -40,6 +40,7 @@ Shipped as `v0.1.0` (pre-release). The tickets as first written named some items
 ## TP-12: Accuracy target and real recordings
 - **Why:** `SPEC.md` section 4.1 records about 1.2 to 1.8 cents worst case on clean synthetic strings at 16384 samples. Pure tones, real recordings and noise are not measured. The 0.15-cent target from the old TP-05 text was not reached, and the cause is not known (candidates: parabolic interpolation on linear instead of log magnitude, window bias).
 - **Scope:** Measure pure tones and a few real recordings (`TESTING.md`). Find the cause of the bias. Then either improve it or write down the realistic target.
+- **Also:** A synthetic 55 Hz string at 48 kHz with `B` of 0 or 1e-5 fails with `UnphysicalInharmonicity` (fitted `B` about -1.5e-4) and with `B` of 2e-4 reads about 3 cents off. Find out why.
 - **Tests:** An accuracy test for pure tones, with a tolerance derived from bin spacing.
 
 ## TP-13: Split `dsp.rs` by job

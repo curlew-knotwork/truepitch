@@ -16,6 +16,7 @@ cargo check -p truepitch-wasm --target wasm32-unknown-unknown
 |---|---|
 | `crates/truepitch-core/src/*.rs` (`mod tests`) | Parsing, config bounds, error messages, scale matching, the DSP stages on synthetic strings, weak-fundamental guitar and bass. |
 | `crates/truepitch-core/tests/accuracy.rs` | `f0` error on clean synthetic strings stays within the figures in `SPEC.md` section 4.1. |
+| `crates/truepitch-core/tests/low_string.rs` | A 5-string bass low B (30.87 Hz) is read at its own pitch with the app's 28 Hz limit, and an octave high with a 40 Hz limit. |
 | `crates/truepitch-core/tests/alias_guard.rs` | A weak-fundamental note above 100 Hz is not read an octave high, at two noise levels. |
 | `crates/truepitch-core/tests/zero_alloc.rs` | A counting allocator proves `analyze_frame`, `analyze_and_tune` and `ScalaScale::evaluate` make no heap calls. This is an integration test because the allocator needs `unsafe`. |
 | `crates/truepitch-wasm/src/lib.rs` | Which errors count as "no pitch this frame". |

@@ -105,7 +105,7 @@ export async function startFixtureHarness({
     workletNode.port.postMessage({
       type: "init",
       module,
-      minFreqHz: 40.0,
+      minFreqHz: 28.0,
       maxFreqHz: 1000.0,
       maxPartials: 8,
       noiseFloorDb: -65.0,

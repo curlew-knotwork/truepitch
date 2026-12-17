@@ -112,7 +112,7 @@ The wasm boundary is also tested from JavaScript with `make test-web` (Node 20+ 
 
 ### 4.1 Measured Accuracy
 
-Measured on clean (noiseless) synthetic stiff strings: 7 notes from 82.41 Hz to 440 Hz, $B \in \{0,\ 3 \times 10^{-4},\ 10^{-3}\}$, 8 partials of decreasing amplitude, `min_freq_hz = 40.0`, `max_freq_hz = 1500.0`, `max_partials = 8`. Error is $|1200 \log_2(\hat f_0 / f_0)|$ for the `f0_hz` returned by `analyze_frame`. That is 21 frames per row. Worst and mean cover the frames that returned a result.
+Measured on clean (noiseless) synthetic stiff strings: 7 notes from 82.41 Hz to 440 Hz, $B \in \{0,\ 3 \times 10^{-4},\ 10^{-3}\}$, 8 partials of decreasing amplitude, `min_freq_hz = 28.0`, `max_freq_hz = 1500.0`, `max_partials = 8`. The figures are identical at `min_freq_hz = 40.0`: the lower limit changes nothing for these notes. Error is $|1200 \log_2(\hat f_0 / f_0)|$ for the `f0_hz` returned by `analyze_frame`. That is 21 frames per row. Worst and mean cover the frames that returned a result.
 
 | Sample rate | Frame size | Bin spacing | Worst error | Mean error | Frames that returned an error |
 |---|---|---|---|---|---|
@@ -124,6 +124,10 @@ Measured on clean (noiseless) synthetic stiff strings: 7 notes from 82.41 Hz to 
 | 48000 Hz | 4096 | 11.72 Hz | 3.26 cents | 1.82 cents | 1 of 21 |
 
 `crates/truepitch-core/tests/accuracy.rs` guards the 16384-sample rows. Smaller frames are less accurate and sometimes return an error, which is why the web app uses 16384.
+
+A synthetic 5-string bass low B (30.87 Hz) is read within 1.6 cents at 44.1 and 48 kHz, with a strong or a rolled-off fundamental, with `min_freq_hz = 28.0`. With `min_freq_hz = 40.0` the same note is read about 61.7 Hz, an octave high, with no error. `crates/truepitch-core/tests/low_string.rs` pins both. A note a little below `min_freq_hz` is not rejected; it reads as an overtone.
+
+A 55 Hz string at 48 kHz with `B` of 0 or 1e-5 returns `UnphysicalInharmonicity` (fitted `B` about -1.5e-4, just past the -1e-4 tolerance), and with `B` of 2e-4 reads about 3 cents off. This is independent of `min_freq_hz` and is open as part of TP-12.
 
 Not measured: pure tones, real instrument recordings, and heavy noise. The 0.15-cent figure in the TP-05 ticket (`BACKLOG.md`) was not met and has no test, and the stiff-string results above are looser than that.
 
