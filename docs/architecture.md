@@ -95,4 +95,4 @@ These are in [BACKLOG.md](../BACKLOG.md). They are listed here so you do not mis
 - **`dsp.rs` is too big** (TP-13). About 900 lines of code and 545 of tests. `extract_partials` is 145 lines.
 - **Two copies of the worklet** (TP-14). `web/` and `web-harness/` have drifted apart.
 - **Accuracy is measured only on synthetic strings** (TP-12). The original 0.15-cent target was not reached, and the cause is unknown.
-- **No hand test of the browser app** (TP-10).
+- **No hand test of the browser app** (TP-10), and no hosted version, phone install or phone test (TP-16 to TP-18).

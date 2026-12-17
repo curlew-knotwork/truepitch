@@ -17,7 +17,7 @@ These pages describe the repository as of commit `2d59d6c` (`v0.1.0` plus 18 com
 | [AGENTS.md](../AGENTS.md) | The engineering contract: crate boundaries, the three gates, lint rules, zero-allocation, numeric types, collaboration guardrails. |
 | [CLAUDE.md](../CLAUDE.md) | Execution rules for an agent: read first, work one ticket, ask before public APIs or dependencies, about 250 changed lines per ticket. |
 | [SPEC.md](../SPEC.md) | What the code does, including measured accuracy. |
-| [BACKLOG.md](../BACKLOG.md) | What is done and what is open (TP-10 to TP-15). |
+| [BACKLOG.md](../BACKLOG.md) | What is done and what is open (TP-10 to TP-19). |
 | [TESTING.md](../TESTING.md) | Where each test lives and how to use a real recording. |
 
 The three checks every code change must pass:

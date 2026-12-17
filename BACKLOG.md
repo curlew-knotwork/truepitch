@@ -29,7 +29,7 @@ Shipped as `v0.1.0` (pre-release). The tickets as first written named some items
 
 ## TP-10: Manual browser test of the PWA
 - **Why:** The only automated check of `web/` runs the compiled wasm in Node (`make test-web`). Nothing exercises the microphone, the `AudioWorklet`, the service worker or the cache.
-- **Scope:** Walk through `README.md` on at least one desktop browser and one phone: start the tuner, tune a real string, load a custom `.scl`, change the root, go offline and reload, bump the cache name and confirm old caches are removed.
+- **Scope:** Walk through `README.md` on a desktop browser: start the tuner, tune a real string, load a custom `.scl`, change the root, go offline and reload, bump the cache name and confirm old caches are removed. Start on Linux with Chrome and Firefox, using a USB headset (Jabra EVOLVE 20 MS) and a USB webcam mic (NexiGo N930E), and compare them on the same strings from the same distance. There is no input-device picker yet (see TP-19), so choose the mic in the browser or the OS. Phones and tablets are TP-18.
 - **Done when:** The results (browser, sample rate, what worked) are written into the "Known limitations" section of `README.md`.
 
 ## TP-11: Reject poor fits
@@ -55,3 +55,33 @@ Shipped as `v0.1.0` (pre-release). The tickets as first written named some items
 ## TP-15: Validate the alias-guard thresholds on real strings
 - **Why:** The guard's constants (0.08 ratio tolerance, 15% amplitude share, and others in `dsp.rs`) were tuned on synthetic signals and one recording (apparently a guitar low E).
 - **Scope:** Run guitar and bass recordings with weak fundamentals through it. Adjust the constants only with a failing test that shows why.
+
+## Phones and tablets
+
+The goal: anyone can open a link in Chrome on Android or Safari on iPhone and iPad, allow the microphone, and use the app, with no adb or other developer tools. The microphone only works on `localhost` or HTTPS, so this needs a hosted HTTPS copy (TP-17). Order: TP-16, TP-17, TP-10, TP-18. Do TP-11 before announcing it publicly: a confident wrong note from room noise will look worse on a phone.
+
+## TP-16: Make the PWA installable and usable on a phone
+- **Why:** Chrome's install criteria (web.dev, "What does it take to be installable?") include 192px and 512px icons. `web/manifest.json` lists only `icon.svg`. `web/index.html` has no `apple-touch-icon`, which iOS Safari uses for the home-screen icon (from memory; not checked against Apple's documentation). `web/styles.css` has one `@media` rule, for dark mode, and the layout has not been seen on a phone. The service worker serves cached files first, so a forgotten `CACHE_NAME` bump leaves users on an old version.
+- **Scope:**
+  - Render `icon-192.png`, `icon-512.png` and a maskable icon from `web/icon.svg` (ImageMagick or Inkscape), list them in the manifest, add `apple-touch-icon`, and add them to the service worker's precache list.
+  - Stamp `CACHE_NAME` with the build, for example the commit hash, so it cannot be forgotten.
+  - Check the layout on narrow screens and fix what breaks. Check whether the screen sleeps while tuning; if it does, consider the Screen Wake Lock API (ask first: it is new behaviour).
+  - Add a "How to install on your phone" section to `README.md`: Chrome, then Install app, on Android; Safari, then Share, then Add to Home Screen, on iPhone. Mark each step untested until someone has done it.
+- **Tests:** `make test-web` still passes. Every file in the precache list exists. Install on a real Android device (TP-18).
+
+## TP-17: Host the app on GitHub Pages
+- **Why:** There is no hosted version, so every user must build from source. `web/pkg/` is git-ignored, so Pages has nothing to serve until a build step creates it.
+- **Scope:** Add a GitHub Actions workflow that installs the pinned `wasm-bindgen-cli` (the version in `Cargo.lock`, currently 0.2.130), runs `make web-pkg`, and publishes `web/` to Pages. The app uses only relative paths and the manifest scope is `./`, so a `/truepitch/` subpath should work; confirm it. Confirm that Pages serves `.wasm` as `application/wasm`; the app has a fallback if it does not.
+- **Ask first:** Enabling Pages publishes the app under the maintainer's GitHub account, and `CLAUDE.md` says to ask before new dependencies. Write the workflow, leave Pages off, and let the maintainer turn it on.
+- **Done when:** The README "Try it" section links to the hosted URL, and the "No hosted version" limitation is removed.
+
+## TP-18: Test on Android phone, Android tablet and iPad
+- **Why:** Phone microphones and browsers differ from a desktop. Unknown until tried: whether Chrome on Android and Safari on iOS honour the request to turn off echo cancellation, noise suppression and auto-gain (`web/app.js`), what sample rate they run at, how well a phone microphone carries a low bass fundamental (the alias guard may have to do the work), and how the app behaves when it goes to the background or a call arrives. Firefox had worklet problems earlier in this project, so test Safari's `AudioWorklet` and the `TextDecoder` polyfill specifically. caniuse lists `AudioWorklet` as supported from iOS Safari 14.5.
+- **Scope:** Open the hosted URL from TP-17 in a normal browser, with no cable. Devices planned: OnePlus 13, Lenovo IdeaPad tablet (Android), and an iPad when one is available. Install it from the browser. Tune open strings one at a time. Go offline and reload. For each device record: browser and version, the **Sample Rate** readout, **Input Level**, **Partials**, whether the status reaches **Tracking**, and any note read an octave off.
+- **Debugging:** With a USB cable and `adb reverse tcp:8080 tcp:8080`, `http://localhost:8080` counts as a secure context on Android, and desktop Chrome's `chrome://inspect` gives a console. This is a developer aid only and users never need it. An iPad cannot reach this PC's localhost, so it needs the hosted URL.
+- **Done when:** The results are written into the README "Known limitations" section, and anything broken has its own ticket.
+
+## TP-19: Input device picker (proposed, needs approval)
+- **Why:** The app asks the browser for "the default microphone", so comparing two mics means changing the browser or OS setting. A picker would make that easy on a desktop with several inputs, and on phones with more than one mic.
+- **Scope:** List audio inputs with `navigator.mediaDevices.enumerateDevices()` after permission is granted, let the user choose one, pass `deviceId` to `getUserMedia`, and remember the choice in settings. Label it in the UI and handle a device being unplugged.
+- **Ask first:** `CLAUDE.md` says to stop and ask before behaviour not covered by `SPEC.md`. This is proposed only. Drop it if you would rather switch devices in the browser.
