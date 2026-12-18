@@ -26,7 +26,11 @@ There is no hosted version and no prebuilt download yet, so you build it yoursel
    ```bash
    cargo install wasm-bindgen-cli --version 0.2.130
    ```
-   Make sure `~/.cargo/bin` is on your `PATH`.
+   `cargo install` puts the tool in `~/.cargo/bin`, which must be on your `PATH` for `make` to find it. Check with `wasm-bindgen --version`. If it says "command not found", add the directory for this terminal:
+   ```bash
+   export PATH="$HOME/.cargo/bin:$PATH"
+   ```
+   To keep it for new terminals, put that line in `~/.bashrc` (or `~/.zshrc`). The `rustup.rs` installer normally sets this up for you, but a terminal that was already open, or a Rust installed another way (for example from your distribution's packages), may not have it.
 
 Then:
 
@@ -36,7 +40,9 @@ cd truepitch
 make serve-web
 ```
 
-Open <http://127.0.0.1:8080/> and press **Start Tuner**. The browser asks for microphone access. Microphone capture only works on `localhost` / `127.0.0.1` or over HTTPS, so opening `index.html` straight from disk will not work. It needs a browser that supports `AudioWorklet`; none has been fully tested by hand yet.
+If `make serve-web` stops with `Error: wasm-bindgen not found on PATH`, run the `export` line above and try again.
+
+Open <http://127.0.0.1:8080/> and press **Start Tuner**. The browser asks for microphone access. Microphone capture only works on `localhost` / `127.0.0.1` or over HTTPS, so opening `index.html` straight from disk will not work. It needs a browser that supports `AudioWorklet`. Firefox on Ubuntu has been tried by hand; no other browser has (see [Known limitations](#known-limitations)).
 
 ## Using the tuner
 
