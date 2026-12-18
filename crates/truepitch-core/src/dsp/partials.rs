@@ -9,9 +9,10 @@
 //! Harmonics with no peak are skipped, so the slice can have gaps in its
 //! harmonic numbers. The slice is written in harmonic order.
 
+use super::numeric::usize_to_f64;
 use super::spectrum::Spectrum;
 use super::types::PartialPeak;
-use super::{usize_to_f64, MIN_VALID_PARTIALS};
+use super::MIN_VALID_PARTIALS;
 use crate::TruePitchError;
 
 /// Fills `partials_out` with the peaks found near the multiples of `seed_hz`

@@ -188,3 +188,164 @@ pub fn estimate_inharmonicity(
         partials_used: used,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn make_synthetic_partials(
+        f0_hz: f64,
+        inharmonicity_b: f64,
+        harmonics: &[(usize, f64)],
+    ) -> Result<Vec<PartialPeak>, Box<dyn std::error::Error>> {
+        let mut peaks = Vec::with_capacity(harmonics.len());
+        for &(h, amp) in harmonics {
+            let h_u32 = u32::try_from(h)?;
+            let h_f64 = f64::from(h_u32);
+            let freq = f0_hz * h_f64 * (1.0 + inharmonicity_b * h_f64 * h_f64).sqrt();
+            peaks.push(PartialPeak {
+                harmonic_number: h,
+                frequency_hz: freq,
+                amplitude: amp,
+            });
+        }
+        Ok(peaks)
+    }
+
+    #[test]
+    fn recovers_exact_f0_and_inharmonicity_across_string_regimes() -> TestResult {
+        let cases = [
+            (82.41_f64, 0.0_f64),
+            (110.0_f64, 0.00012_f64),
+            (130.81_f64, 0.00045_f64),
+            (261.63_f64, 0.0085_f64),
+        ];
+
+        for (true_f0, true_b) in cases {
+            let partials = make_synthetic_partials(
+                true_f0,
+                true_b,
+                &[
+                    (1, 0.40),
+                    (2, 0.30),
+                    (3, 0.22),
+                    (4, 0.15),
+                    (5, 0.10),
+                    (6, 0.06),
+                ],
+            )?;
+            let est = estimate_inharmonicity(&partials)?;
+            assert!((est.f0_hz - true_f0).abs() < 1e-10);
+            assert!((est.inharmonicity_b - true_b).abs() < 1e-12);
+            assert_eq!(est.partials_used, 6);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn handles_non_contiguous_and_out_of_order_partials() -> TestResult {
+        let true_f0 = 146.83_f64;
+        let true_b = 0.00032_f64;
+        let partials = make_synthetic_partials(
+            true_f0,
+            true_b,
+            &[(5, 0.14), (2, 0.32), (7, 0.09), (3, 0.24)],
+        )?;
+        let est = estimate_inharmonicity(&partials)?;
+        assert!((est.f0_hz - true_f0).abs() < 1e-10);
+        assert!((est.inharmonicity_b - true_b).abs() < 1e-12);
+        assert_eq!(est.partials_used, 4);
+        Ok(())
+    }
+
+    #[test]
+    fn clamps_tiny_negative_jitter_to_zero_and_rejects_unphysical_b() -> TestResult {
+        let f0 = 110.0_f64;
+        let tiny_neg_b = -2.5e-5_f64;
+        let jitter_partials = make_synthetic_partials(
+            f0,
+            tiny_neg_b,
+            &[(1, 0.35), (2, 0.25), (3, 0.18), (4, 0.12)],
+        )?;
+        let est = estimate_inharmonicity(&jitter_partials)?;
+        assert_eq!(est.inharmonicity_b, 0.0);
+        assert!((est.f0_hz - f0).abs() < 1e-3);
+
+        let strong_neg_partials =
+            make_synthetic_partials(f0, -0.002_f64, &[(1, 0.35), (2, 0.25), (3, 0.18)])?;
+        assert!(matches!(
+            estimate_inharmonicity(&strong_neg_partials),
+            Err(TruePitchError::UnphysicalInharmonicity { .. })
+        ));
+
+        let excessive_b_partials =
+            make_synthetic_partials(f0, 0.08_f64, &[(1, 0.35), (2, 0.25), (3, 0.18)])?;
+        assert!(matches!(
+            estimate_inharmonicity(&excessive_b_partials),
+            Err(TruePitchError::UnphysicalInharmonicity { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_insufficient_duplicate_or_non_finite_partials() -> TestResult {
+        let too_few = make_synthetic_partials(110.0, 0.0002, &[(1, 0.3), (2, 0.2)])?;
+        assert_eq!(
+            estimate_inharmonicity(&too_few),
+            Err(TruePitchError::InsufficientPartials {
+                found: 2,
+                required: 3,
+            })
+        );
+
+        let duplicate_h = [
+            PartialPeak {
+                harmonic_number: 1,
+                frequency_hz: 110.0,
+                amplitude: 0.3,
+            },
+            PartialPeak {
+                harmonic_number: 1,
+                frequency_hz: 110.1,
+                amplitude: 0.25,
+            },
+            PartialPeak {
+                harmonic_number: 2,
+                frequency_hz: 220.2,
+                amplitude: 0.2,
+            },
+        ];
+        assert_eq!(
+            estimate_inharmonicity(&duplicate_h),
+            Err(TruePitchError::InsufficientPartials {
+                found: 2,
+                required: 3,
+            })
+        );
+
+        let non_finite = [
+            PartialPeak {
+                harmonic_number: 1,
+                frequency_hz: 110.0,
+                amplitude: 0.3,
+            },
+            PartialPeak {
+                harmonic_number: 2,
+                frequency_hz: f64::NAN,
+                amplitude: 0.2,
+            },
+            PartialPeak {
+                harmonic_number: 3,
+                frequency_hz: 330.0,
+                amplitude: 0.1,
+            },
+        ];
+        assert_eq!(
+            estimate_inharmonicity(&non_finite),
+            Err(TruePitchError::NonFiniteInput)
+        );
+        Ok(())
+    }
+}

@@ -32,3 +32,28 @@ pub fn evaluate_tuner(
         cents_offset,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn evaluates_refined_f0_against_scala_scale() -> TestResult {
+        let scl = "\
+! 12-TET test scale\n12 TET\n12\n100.0\n200.0\n300.0\n400.0\n500.0\n600.0\n700.0\n800.0\n900.0\n1000.0\n1100.0\n2/1\n";
+        let scale = ScalaScale::parse(scl)?;
+        let est = InharmonicityEstimate {
+            f0_hz: 440.0 * 2.0_f64.powf(15.0 / 1200.0),
+            inharmonicity_b: 0.0002,
+            partials_used: 5,
+        };
+        let reading = evaluate_tuner(est, &scale, 440.0)?;
+        assert_eq!(reading.degree, 0);
+        assert!((reading.target_hz - 440.0).abs() < 1e-9);
+        assert!((reading.cents_offset - 15.0).abs() < 1e-9);
+        assert_eq!(reading.partials_used, 5);
+        Ok(())
+    }
+}
