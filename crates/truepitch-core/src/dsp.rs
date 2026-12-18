@@ -3,12 +3,17 @@ use std::sync::Arc;
 
 use rustfft::{num_complex::Complex, Fft, FftPlanner};
 
-use crate::{AnalyzerConfig, ScalaScale, ScaleMatch, TruePitchError};
+use crate::{AnalyzerConfig, ScalaScale, TruePitchError};
 
+mod fit;
 mod numeric;
+mod tuner;
 mod types;
 
+pub use fit::estimate_inharmonicity;
+use fit::INHARMONICITY_MIN_PARTIALS;
 use numeric::{rounded_nonneg_to_usize, usize_to_f64};
+pub use tuner::evaluate_tuner;
 pub use types::{FrameAnalysis, InharmonicityEstimate, PartialPeak, TunerReading};
 
 const HPS_MAX_HARMONICS: usize = 6;
@@ -20,10 +25,6 @@ const PARTIAL_MIN_HALF_BINS: usize = 2;
 const MIN_VALID_PARTIALS: usize = 3;
 const PEAK_NOISE_MULTIPLIER: f64 = 2.0;
 const CONCAVITY_EPSILON: f64 = 1e-15;
-const INHARMONICITY_MIN_PARTIALS: usize = 3;
-const INHARMONICITY_NEG_JITTER_TOL: f64 = -1e-4;
-const INHARMONICITY_MAX_B: f64 = 0.05;
-const REGRESSION_DENOM_EPSILON: f64 = 1e-12;
 
 // Alias guard (see `DspAnalyzer::disambiguate_f0_seed`).
 
@@ -606,190 +607,6 @@ impl DspAnalyzer {
 
         best_idx
     }
-}
-
-/// One usable partial as a point on the regression line.
-struct FitPoint {
-    /// `h^2`
-    x: f64,
-    /// `(f_h / h)^2`
-    y: f64,
-    /// Squared amplitude: louder partials are measured better.
-    weight: f64,
-}
-
-/// Turns a partial into a regression point, or `None` if it carries no usable
-/// information (harmonic 0, or a non-positive frequency or amplitude).
-fn fit_point(partial: &PartialPeak) -> Result<Option<FitPoint>, TruePitchError> {
-    if !partial.frequency_hz.is_finite() || !partial.amplitude.is_finite() {
-        return Err(TruePitchError::NonFiniteInput);
-    }
-    if partial.harmonic_number == 0 || partial.frequency_hz <= 0.0 || partial.amplitude <= 0.0 {
-        return Ok(None);
-    }
-
-    let h = usize_to_f64(partial.harmonic_number)?;
-    let f_over_h = partial.frequency_hz / h;
-    let point = FitPoint {
-        x: h * h,
-        y: f_over_h * f_over_h,
-        weight: partial.amplitude * partial.amplitude,
-    };
-    let usable = point.x.is_finite()
-        && point.y.is_finite()
-        && point.weight.is_finite()
-        && point.weight > 0.0;
-    Ok(usable.then_some(point))
-}
-
-/// Counts distinct harmonic numbers, up to the number the fit needs.
-struct DistinctHarmonics {
-    seen: [usize; INHARMONICITY_MIN_PARTIALS],
-    len: usize,
-}
-
-impl DistinctHarmonics {
-    fn new() -> Self {
-        Self {
-            seen: [0; INHARMONICITY_MIN_PARTIALS],
-            len: 0,
-        }
-    }
-
-    fn insert(&mut self, harmonic: usize) {
-        if self.seen.iter().take(self.len).any(|&h| h == harmonic) {
-            return;
-        }
-        if let Some(slot) = self.seen.get_mut(self.len) {
-            *slot = harmonic;
-            self.len = self.len.saturating_add(1);
-        }
-    }
-}
-
-/// Estimates refined `f0` and string inharmonicity `B` from extracted partials.
-///
-/// A stiff string has partials at `f_h = h * f0 * sqrt(1 + B * h^2)`, so
-/// `(f_h / h)^2 = f0^2 + f0^2 * B * h^2` is a straight line in `h^2`. This fits
-/// that line by weighted least squares and reads `f0 = sqrt(intercept)` and
-/// `B = slope / intercept`.
-///
-/// Partials with harmonic number 0, or a non-positive frequency or amplitude,
-/// are skipped. A slightly negative `B` (down to `-1e-4`) is measurement
-/// jitter and is clamped to 0.
-///
-/// Performs zero heap allocations and runs in `O(n)` time.
-///
-/// # Errors
-///
-/// - `NonFiniteInput`: a partial has a non-finite frequency or amplitude.
-/// - `InsufficientPartials`: fewer than 3 distinct usable harmonic numbers,
-///   or all of them give the same `h^2`, so no line can be fitted.
-/// - `UnphysicalInharmonicity`: the intercept is not positive (`b` is `NaN`),
-///   or `B` falls outside `[-1e-4, 0.05]`.
-pub fn estimate_inharmonicity(
-    partials: &[PartialPeak],
-) -> Result<InharmonicityEstimate, TruePitchError> {
-    // Pass 1: weighted means of x and y.
-    let mut weight_sum = 0.0_f64;
-    let mut wx_sum = 0.0_f64;
-    let mut wy_sum = 0.0_f64;
-    let mut used = 0_usize;
-    let mut distinct = DistinctHarmonics::new();
-
-    for partial in partials {
-        let Some(point) = fit_point(partial)? else {
-            continue;
-        };
-        weight_sum += point.weight;
-        wx_sum += point.weight * point.x;
-        wy_sum += point.weight * point.y;
-        used = used.saturating_add(1);
-        distinct.insert(partial.harmonic_number);
-    }
-
-    if distinct.len < INHARMONICITY_MIN_PARTIALS {
-        return Err(TruePitchError::InsufficientPartials {
-            found: distinct.len,
-            required: INHARMONICITY_MIN_PARTIALS,
-        });
-    }
-    if !weight_sum.is_finite() || weight_sum <= 0.0 || !wx_sum.is_finite() || !wy_sum.is_finite() {
-        return Err(TruePitchError::InsufficientPartials {
-            found: 0,
-            required: INHARMONICITY_MIN_PARTIALS,
-        });
-    }
-    let x_mean = wx_sum / weight_sum;
-    let y_mean = wy_sum / weight_sum;
-
-    // Pass 2: spread of x and covariance of x and y about those means.
-    let mut s_xx = 0.0_f64;
-    let mut s_xy = 0.0_f64;
-    for partial in partials {
-        let Some(point) = fit_point(partial)? else {
-            continue;
-        };
-        let dx = point.x - x_mean;
-        let dy = point.y - y_mean;
-        s_xx += point.weight * dx * dx;
-        s_xy += point.weight * dx * dy;
-    }
-    if !s_xx.is_finite() || s_xx <= REGRESSION_DENOM_EPSILON || !s_xy.is_finite() {
-        return Err(TruePitchError::InsufficientPartials {
-            found: used,
-            required: INHARMONICITY_MIN_PARTIALS,
-        });
-    }
-
-    let slope = s_xy / s_xx;
-    let intercept = y_mean - slope * x_mean;
-    if !slope.is_finite() || !intercept.is_finite() || intercept <= 0.0 {
-        return Err(TruePitchError::UnphysicalInharmonicity { b: f64::NAN });
-    }
-
-    let raw_b = slope / intercept;
-    if !raw_b.is_finite() || !(INHARMONICITY_NEG_JITTER_TOL..=INHARMONICITY_MAX_B).contains(&raw_b)
-    {
-        return Err(TruePitchError::UnphysicalInharmonicity { b: raw_b });
-    }
-
-    let f0_hz = intercept.sqrt();
-    if !f0_hz.is_finite() || f0_hz <= 0.0 {
-        return Err(TruePitchError::UnphysicalInharmonicity { b: raw_b });
-    }
-
-    Ok(InharmonicityEstimate {
-        f0_hz,
-        inharmonicity_b: raw_b.max(0.0),
-        partials_used: used,
-    })
-}
-
-/// Combines an `InharmonicityEstimate` with `ScalaScale::evaluate` into a `TunerReading`.
-pub fn evaluate_tuner(
-    estimate: InharmonicityEstimate,
-    scale: &ScalaScale,
-    root_hz: f64,
-) -> Result<TunerReading, TruePitchError> {
-    if !estimate.f0_hz.is_finite() || !estimate.inharmonicity_b.is_finite() {
-        return Err(TruePitchError::NonFiniteInput);
-    }
-    // `scale.evaluate` rejects a bad `root_hz` with `InvalidArgument`.
-    let ScaleMatch {
-        degree,
-        target_hz,
-        cents_offset,
-    } = scale.evaluate(estimate.f0_hz, root_hz)?;
-
-    Ok(TunerReading {
-        f0_hz: estimate.f0_hz,
-        inharmonicity_b: estimate.inharmonicity_b,
-        partials_used: estimate.partials_used,
-        degree,
-        target_hz,
-        cents_offset,
-    })
 }
 
 fn parabolic_delta(spectrum: &[f64], peak_idx: usize) -> f64 {
