@@ -24,11 +24,16 @@ use crate::{AnalyzerConfig, ScalaScale, TruePitchError};
 pub struct DspAnalyzer {
     config: AnalyzerConfig,
     fft: Arc<dyn Fft<f64>>,
+    /// Frequency step between FFT bins: `sample_rate_hz / frame_size`.
     df_hz: f64,
+    /// Scale that makes a sine of amplitude `A` read `A` in its bin, whatever
+    /// the window: `2 / sum(window)`.
     coherent_norm: f64,
     window: Box<[f64]>,
+    /// The windowed frame, then its transform (the FFT runs in place).
     fft_buffer: Box<[Complex<f64>]>,
     fft_scratch: Box<[Complex<f64>]>,
+    /// Linear magnitudes, DC to Nyquist. What the stages read.
     magnitude_spectrum: Box<[f64]>,
 }
 
@@ -50,27 +55,7 @@ impl DspAnalyzer {
         let fft = planner.plan_fft_forward(frame_size);
         let scratch_len = fft.get_inplace_scratch_len();
 
-        let two_pi = 2.0 * PI;
-        let mut window_vec = Vec::with_capacity(frame_size);
-        let mut window_sum = 0.0_f64;
-
-        for n in 0..frame_size {
-            let n_f64 = usize_to_f64(n)?;
-            let w = 0.5 * (1.0 - (two_pi * n_f64 / frame_size_f64).cos());
-            if !w.is_finite() {
-                return Err(TruePitchError::InvalidConfig(
-                    "non-finite Hann window coefficient",
-                ));
-            }
-            window_sum += w;
-            window_vec.push(w);
-        }
-
-        if !window_sum.is_finite() || window_sum <= 0.0 {
-            return Err(TruePitchError::InvalidConfig(
-                "non-positive or non-finite Hann window sum",
-            ));
-        }
+        let (window, window_sum) = hann_window(frame_size)?;
         let coherent_norm = 2.0 / window_sum;
 
         let nyquist_bins = frame_size / 2 + 1;
@@ -83,7 +68,7 @@ impl DspAnalyzer {
             fft,
             df_hz,
             coherent_norm,
-            window: window_vec.into_boxed_slice(),
+            window,
             fft_buffer,
             fft_scratch,
             magnitude_spectrum,
@@ -271,6 +256,37 @@ impl DspAnalyzer {
         }
         Ok(())
     }
+}
+
+/// A periodic Hann window of `frame_size` points, and the sum of its values.
+///
+/// Periodic means the denominator is `frame_size`, not `frame_size - 1`: the
+/// window is for spectral analysis, where it is treated as one cycle of a
+/// repeating signal. (A symmetric window is the choice for filter design.)
+fn hann_window(frame_size: usize) -> Result<(Box<[f64]>, f64), TruePitchError> {
+    let frame_size_f64 = usize_to_f64(frame_size)?;
+    let two_pi = 2.0 * PI;
+    let mut window = Vec::with_capacity(frame_size);
+    let mut window_sum = 0.0_f64;
+
+    for n in 0..frame_size {
+        let n_f64 = usize_to_f64(n)?;
+        let w = 0.5 * (1.0 - (two_pi * n_f64 / frame_size_f64).cos());
+        if !w.is_finite() {
+            return Err(TruePitchError::InvalidConfig(
+                "non-finite Hann window coefficient",
+            ));
+        }
+        window_sum += w;
+        window.push(w);
+    }
+
+    if !window_sum.is_finite() || window_sum <= 0.0 {
+        return Err(TruePitchError::InvalidConfig(
+            "non-positive or non-finite Hann window sum",
+        ));
+    }
+    Ok((window.into_boxed_slice(), window_sum))
 }
 
 #[cfg(test)]

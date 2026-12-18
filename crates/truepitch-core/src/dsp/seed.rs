@@ -11,6 +11,8 @@
 //! The result is a seed, good to a fraction of a bin. The stiffness fit (stage 3)
 //! refines it. Everything here only reads the spectrum and allocates nothing.
 
+use std::ops::RangeInclusive;
+
 use super::numeric::{rounded_nonneg_to_usize, usize_to_f64};
 use super::spectrum::Spectrum;
 use super::MIN_VALID_PARTIALS;
@@ -85,100 +87,105 @@ fn estimate_f0_seed_hps(
     spectrum: &Spectrum,
     config: &AnalyzerConfig,
 ) -> Result<f64, TruePitchError> {
-    let max_candidate_bin = spectrum.last_search_bin();
-    if max_candidate_bin < 1 {
-        return Err(TruePitchError::InsufficientPartials {
-            found: 0,
-            required: MIN_VALID_PARTIALS,
-        });
-    }
+    let candidate_bins = candidate_bin_range(spectrum, config)?;
+    let last_bin = spectrum.last_search_bin();
+    let harmonic_cap = config.max_partials.min(HPS_MAX_HARMONICS);
 
-    let min_bin_raw = (config.min_freq_hz / spectrum.bin_hz()).ceil();
-    let max_bin_raw = (config.max_freq_hz / spectrum.bin_hz()).floor();
-    if !min_bin_raw.is_finite() || !max_bin_raw.is_finite() {
-        return Err(TruePitchError::InsufficientPartials {
-            found: 0,
-            required: MIN_VALID_PARTIALS,
-        });
-    }
-
-    let min_bin = rounded_nonneg_to_usize(min_bin_raw)?.max(1);
-    let max_bin = rounded_nonneg_to_usize(max_bin_raw)?.min(max_candidate_bin);
-    if min_bin > max_bin {
-        return Err(TruePitchError::InsufficientPartials {
-            found: 0,
-            required: MIN_VALID_PARTIALS,
-        });
-    }
-
-    let h_cap = config.max_partials.min(HPS_MAX_HARMONICS);
     let mut best_bin: Option<usize> = None;
     let mut best_score = f64::NEG_INFINITY;
-
-    for k in min_bin..=max_bin {
-        let max_harmonics_by_nyquist = max_candidate_bin / k;
-        let harmonics_used = h_cap.min(max_harmonics_by_nyquist);
-        if harmonics_used < 2 {
+    for k in candidate_bins {
+        // A candidate needs room for at least two multiples below Nyquist.
+        let harmonics = harmonic_cap.min(last_bin / k);
+        if harmonics < 2 {
             continue;
         }
-
-        let mut weighted_log_sum = 0.0_f64;
-        let mut weight_sum = 0.0_f64;
-        let mut valid = true;
-        for h in 1..=harmonics_used {
-            let Some(bin_idx) = k.checked_mul(h) else {
-                valid = false;
-                break;
-            };
-            let Some(mag) = spectrum.magnitude(bin_idx) else {
-                valid = false;
-                break;
-            };
-            let h_f64 = usize_to_f64(h)?;
-            let weight = 1.0 / h_f64;
-            let term = (mag + HPS_MAG_FLOOR).ln();
-            if !term.is_finite() {
-                valid = false;
-                break;
-            }
-            weighted_log_sum += weight * term;
-            weight_sum += weight;
-        }
-
-        if !valid || weight_sum <= 0.0 {
+        let Some(score) = hps_score(spectrum, k, harmonics)? else {
             continue;
-        }
-
-        let score = weighted_log_sum / weight_sum;
-
+        };
         if score > best_score {
             best_score = score;
             best_bin = Some(k);
         }
     }
 
-    let seed_bin = best_bin.ok_or(TruePitchError::InsufficientPartials {
-        found: 0,
-        required: MIN_VALID_PARTIALS,
-    })?;
+    let seed_bin = best_bin.ok_or_else(no_seed)?;
     if !best_score.is_finite() {
-        return Err(TruePitchError::InsufficientPartials {
-            found: 0,
-            required: MIN_VALID_PARTIALS,
-        });
+        return Err(no_seed());
     }
 
     let f0_seed_hz = spectrum.refined_hz(seed_bin)?;
-
     if !f0_seed_hz.is_finite() || f0_seed_hz < config.min_freq_hz || f0_seed_hz > config.max_freq_hz
     {
-        return Err(TruePitchError::InsufficientPartials {
-            found: 0,
-            required: MIN_VALID_PARTIALS,
-        });
+        return Err(no_seed());
+    }
+    Ok(f0_seed_hz)
+}
+
+/// The bins worth trying as a fundamental: those inside `[min_freq_hz,
+/// max_freq_hz]`, never bin 0 (DC), and never one without a neighbour on each
+/// side.
+fn candidate_bin_range(
+    spectrum: &Spectrum,
+    config: &AnalyzerConfig,
+) -> Result<RangeInclusive<usize>, TruePitchError> {
+    let last_bin = spectrum.last_search_bin();
+    if last_bin < 1 {
+        return Err(no_seed());
     }
 
-    Ok(f0_seed_hz)
+    let min_bin_raw = (config.min_freq_hz / spectrum.bin_hz()).ceil();
+    let max_bin_raw = (config.max_freq_hz / spectrum.bin_hz()).floor();
+    if !min_bin_raw.is_finite() || !max_bin_raw.is_finite() {
+        return Err(no_seed());
+    }
+
+    let min_bin = rounded_nonneg_to_usize(min_bin_raw)?.max(1);
+    let max_bin = rounded_nonneg_to_usize(max_bin_raw)?.min(last_bin);
+    if min_bin > max_bin {
+        return Err(no_seed());
+    }
+    Ok(min_bin..=max_bin)
+}
+
+/// Score of candidate bin `k`: the weighted mean of the log magnitudes at
+/// `k, 2k, ..., harmonics * k`, with multiple `h` weighted `1/h` so the lower,
+/// steadier partials count most. `None` if a multiple falls off the end of the
+/// spectrum or has no finite log.
+fn hps_score(
+    spectrum: &Spectrum,
+    k: usize,
+    harmonics: usize,
+) -> Result<Option<f64>, TruePitchError> {
+    let mut weighted_log_sum = 0.0_f64;
+    let mut weight_sum = 0.0_f64;
+    for h in 1..=harmonics {
+        let Some(bin) = k.checked_mul(h) else {
+            return Ok(None);
+        };
+        let Some(magnitude) = spectrum.magnitude(bin) else {
+            return Ok(None);
+        };
+        let weight = 1.0 / usize_to_f64(h)?;
+        let term = (magnitude + HPS_MAG_FLOOR).ln();
+        if !term.is_finite() {
+            return Ok(None);
+        }
+        weighted_log_sum += weight * term;
+        weight_sum += weight;
+    }
+    if weight_sum <= 0.0 {
+        return Ok(None);
+    }
+    Ok(Some(weighted_log_sum / weight_sum))
+}
+
+/// The error for "no usable fundamental found": it is what every way of failing
+/// to seed reports, so the caller sees one cause.
+fn no_seed() -> TruePitchError {
+    TruePitchError::InsufficientPartials {
+        found: 0,
+        required: MIN_VALID_PARTIALS,
+    }
 }
 
 /// Looks for partial peaks at the multiples of `candidate_hz` and records
