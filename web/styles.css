@@ -43,7 +43,11 @@ body {
   color: var(--text);
   display: grid;
   place-items: center;
-  padding: 1rem;
+  /* `viewport-fit=cover` in index.html lets the page draw under a notch or the
+     home bar. These insets pull the content back out of them. Each is 0 on a
+     device with none, so desktops and ordinary phones see plain 1rem. */
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
 }
 
 .shell {
@@ -254,8 +258,11 @@ body {
   color: #ffffff;
 }
 
-.primary-btn:hover:not(:disabled) {
-  background: var(--accent-hover);
+/* Only where hovering is real. On a touch screen a tap leaves :hover stuck on. */
+@media (hover: hover) {
+  .primary-btn:hover:not(:disabled) {
+    background: var(--accent-hover);
+  }
 }
 
 .primary-btn:disabled {
@@ -288,6 +295,10 @@ body {
   cursor: pointer;
   font-weight: 600;
   font-size: 0.92rem;
+  /* Tall enough for a finger. A list item (the default) keeps the browser's
+     open/close arrow, which `display: flex` would remove, so centre the text
+     with padding instead. */
+  padding-block: 0.8rem;
 }
 
 .settings-grid {
@@ -306,16 +317,21 @@ body {
 .field input[type="number"],
 .field select {
   width: 100%;
+  box-sizing: border-box;
+  /* 44px is the usual minimum for a finger. */
+  min-height: 2.75rem;
   padding: 0.45rem 0.6rem;
   border-radius: 0.5rem;
   border: 1px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
-  font-size: 0.92rem;
+  /* Under 16px, iOS Safari zooms the whole page in when the field is focused.
+     (Reported behaviour, not yet seen on a device: BACKLOG TP-16.) */
+  font-size: 1rem;
 }
 
 .field input[type="file"] {
-  font-size: 0.84rem;
+  font-size: 1rem;
   color: var(--text);
 }
 
@@ -324,10 +340,53 @@ body {
   align-items: center;
   gap: 0.5rem;
   color: var(--text);
+  /* The whole row is the tap target, not just the small box. */
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.field-inline input[type="checkbox"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
 }
 
 .scale-meta {
   margin: 0.75rem 0 0;
   font-size: 0.78rem;
   color: var(--muted);
+}
+
+/* A phone held sideways is wide and very short. In one column the card fills the
+   height and Start Tuner is below the fold, so put the card on the left and the
+   controls on the right. The height limit keeps this off tablets and desktops,
+   whatever their width. */
+@media (orientation: landscape) and (max-height: 32rem) {
+  .shell {
+    width: min(100%, 52rem);
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    align-items: start;
+    column-gap: 1rem;
+  }
+
+  .topbar {
+    grid-column: 1 / -1;
+  }
+
+  .tuner-card {
+    grid-column: 1;
+    grid-row: 2 / span 3;
+    padding: 1rem 1.1rem;
+    gap: 0.75rem;
+  }
+
+  .actions,
+  .error-banner,
+  .settings {
+    grid-column: 2;
+  }
+
+  body {
+    place-items: start center;
+  }
 }
