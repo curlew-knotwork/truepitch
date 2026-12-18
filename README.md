@@ -73,6 +73,8 @@ Open <http://127.0.0.1:8080/> and press **Start Tuner**. The browser asks for mi
 
    Your choices are saved in your browser's local storage, on your device.
 
+5. The **i** button at the top right opens **About**: a short description, the version, the developer and the build date. On the hosted copy these are stamped in by the build. If you run the app from a plain checkout (`make serve-web`), it says "development build" and "unknown" and does not guess.
+
 The tuner looks for fundamentals from 28 Hz to 1500 Hz. That covers a 5-string bass (low B is 30.9 Hz) up to the top of a guitar neck. A string tuned more than about 2 semitones below a standard low B falls under the limit and is read an octave high.
 
 ### Offline use

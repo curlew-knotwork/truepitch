@@ -11,6 +11,8 @@ The app is plain static files plus one WebAssembly module, so GitHub Pages can s
 3. runs `scripts/build-pages.sh`, which builds the wasm package and copies `web/` into `_site/`, without the developer-only `web/test/`;
 4. uploads `_site/` and deploys it.
 
+Besides the copy, the build script stamps the **About** dialog in `_site/index.html` with the version (read from `Cargo.toml`), the build (the same short commit hash as the cache name) and the build date in UTC. `web/index.html` keeps those two attributes empty on purpose, so a plain checkout shows "development build". The script checks the version and the stamp against a strict pattern *before* it builds anything, because they are written into HTML, and it fails if the stamp did not land.
+
 The site appears at `https://<owner>.github.io/<repo>/`. The app uses only relative URLs, so the `/<repo>/` prefix needs no special handling. The build script checks every file the service worker precaches exists in the output, because a missing one makes the service worker fail to install and offline use silently stops working.
 
 ## The cache name

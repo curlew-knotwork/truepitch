@@ -78,7 +78,95 @@ body {
 
 .badges {
   display: flex;
+  align-items: center;
   gap: 0.4rem;
+}
+
+/* The tap area is 44px, but the bar stays as tall as it was: the negative
+   margins let the button overhang it, and the icon lines up with the edge. */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -0.6rem -0.6rem -0.6rem 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.icon-btn[hidden] {
+  display: none;
+}
+
+.icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .icon-btn:hover {
+    color: var(--text);
+  }
+}
+
+.about {
+  width: min(92vw, 24rem);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.about:not([open]) {
+  display: none;
+}
+
+.about::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+.about-body {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.25rem;
+}
+
+.about h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.about p {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.about-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 1rem;
+  font-size: 0.9rem;
+}
+
+.about-facts dt {
+  color: var(--muted);
+}
+
+.about-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.about a {
+  color: var(--accent);
 }
 
 .badge {

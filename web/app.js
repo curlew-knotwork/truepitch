@@ -28,6 +28,10 @@ const dom = {
   noiseFloor: document.getElementById("noise-floor"),
   smoothingToggle: document.getElementById("smoothing-toggle"),
   scaleMeta: document.getElementById("scale-meta"),
+  aboutBtn: document.getElementById("about-btn"),
+  aboutDialog: document.getElementById("about-dialog"),
+  aboutVersion: document.getElementById("about-version"),
+  aboutBuilt: document.getElementById("about-built"),
 };
 
 let compiledWasmPromise = null;
@@ -428,10 +432,28 @@ dom.smoothingToggle.addEventListener("change", () => {
   saveSettings();
 });
 
+function setupAbout() {
+  // Without <dialog> support (iOS Safari before 15.4) there is nothing to open.
+  if (typeof dom.aboutDialog.showModal !== "function") {
+    dom.aboutBtn.hidden = true;
+    return;
+  }
+  // The build script stamps these two attributes on the published copy. A plain
+  // checkout leaves them empty, so say so rather than invent a version.
+  dom.aboutVersion.textContent = dom.aboutDialog.dataset.version || "development build";
+  dom.aboutBuilt.textContent = dom.aboutDialog.dataset.built || "unknown";
+  dom.aboutBtn.addEventListener("click", () => dom.aboutDialog.showModal());
+  // The dialog has no padding of its own, so a click on it itself is a click on the backdrop.
+  dom.aboutDialog.addEventListener("click", (event) => {
+    if (event.target === dom.aboutDialog) dom.aboutDialog.close();
+  });
+}
+
 dom.rootHz.value = String(settings.rootHz);
 dom.noiseFloor.value = String(settings.noiseFloorDb);
 dom.smoothingToggle.checked = settings.smoothing;
 populateScaleSelect();
+setupAbout();
 updateOnlineBadge();
 
 window.addEventListener("online", updateOnlineBadge);

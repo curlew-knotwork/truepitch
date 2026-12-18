@@ -20,6 +20,13 @@
         <div class="badges">
           <span id="offline-badge" class="badge badge-muted" hidden>Offline</span>
           <span id="status-badge" class="badge badge-muted">Ready</span>
+          <button id="about-btn" class="icon-btn" type="button" aria-label="About TruePitch">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 11v6" />
+              <circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
         </div>
       </header>
 
@@ -109,6 +116,27 @@
         <p id="scale-meta" class="scale-meta"></p>
       </details>
     </main>
+
+    <!-- data-version and data-built are empty here on purpose: scripts/build-pages.sh
+         stamps them into the published copy. See docs/deploying.md. -->
+    <dialog id="about-dialog" class="about" aria-labelledby="about-title" data-version="" data-built="">
+      <form method="dialog" class="about-body">
+        <h2 id="about-title">About TruePitch</h2>
+        <p>
+          TruePitch is a string-instrument tuner that corrects for string stiffness (inharmonicity). It can tune to
+          any Scala (.scl) scale and works offline. Audio is analysed on your device and is never uploaded.
+        </p>
+        <dl class="about-facts">
+          <dt>Version</dt>
+          <dd id="about-version">--</dd>
+          <dt>Developer</dt>
+          <dd><a href="https://github.com/tiuin/truepitch" rel="noopener">tiuin</a></dd>
+          <dt>Built</dt>
+          <dd id="about-built">--</dd>
+        </dl>
+        <button class="primary-btn" type="submit" autofocus>Close</button>
+      </form>
+    </dialog>
 
     <script type="module" src="./app.js"></script>
   </body>

@@ -13,6 +13,20 @@ cd "$(dirname "$0")/.."
 
 stamp="${1:-$(git rev-parse --short HEAD)}"
 
+# Check the inputs first, before anything is built or written: a bad stamp must
+# not leave a half-written _site behind. Only characters that are safe inside an
+# HTML attribute, a sed replacement and a JavaScript string are allowed.
+version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+.][0-9A-Za-z.-]+)?$ ]]; then
+  echo "error: could not read a version like 0.2.0 from Cargo.toml (got '${version}')" >&2
+  exit 1
+fi
+if ! [[ "$stamp" =~ ^[0-9A-Za-z._-]+$ ]]; then
+  echo "error: the build stamp '${stamp}' has characters that are not safe in the page" >&2
+  exit 1
+fi
+built=$(date -u +%Y-%m-%d)
+
 make web-pkg
 
 rm -rf _site
@@ -27,6 +41,16 @@ rm -rf _site/test
 sed -i -E "s|const CACHE_NAME = \"[^\"]*\";|const CACHE_NAME = \"truepitch-${stamp}\";|" _site/sw.js
 if ! grep -q "truepitch-${stamp}" _site/sw.js; then
   echo "error: could not set the cache name in _site/sw.js" >&2
+  exit 1
+fi
+
+# Stamp the About dialog with the version (from Cargo.toml), the build and the
+# date. The repository's index.html keeps these attributes empty on purpose, and
+# the app then says "development build" instead of guessing.
+sed -i -E "s|data-version=\"\"|data-version=\"${version} (build ${stamp})\"|; s|data-built=\"\"|data-built=\"${built} UTC\"|" _site/index.html
+if ! grep -q "data-version=\"${version} (build ${stamp})\"" _site/index.html \
+  || ! grep -q "data-built=\"${built} UTC\"" _site/index.html; then
+  echo "error: could not stamp the About dialog in _site/index.html" >&2
   exit 1
 fi
 

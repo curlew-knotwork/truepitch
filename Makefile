@@ -68,4 +68,4 @@ serve-web: web-pkg
 
 # Runs the real wasm through the calls the worklet makes (needs Node 20+).
 test-web: web-pkg
-	node --test web/test/boundary.test.mjs
+	node --test web/test/boundary.test.mjs web/test/page.test.mjs
