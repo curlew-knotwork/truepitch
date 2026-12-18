@@ -7,12 +7,14 @@ use crate::{AnalyzerConfig, ScalaScale, TruePitchError};
 
 mod fit;
 mod numeric;
+mod spectrum;
 mod tuner;
 mod types;
 
 pub use fit::estimate_inharmonicity;
 use fit::INHARMONICITY_MIN_PARTIALS;
 use numeric::{rounded_nonneg_to_usize, usize_to_f64};
+use spectrum::Spectrum;
 pub use tuner::evaluate_tuner;
 pub use types::{FrameAnalysis, InharmonicityEstimate, PartialPeak, TunerReading};
 
@@ -20,11 +22,7 @@ const HPS_MAX_HARMONICS: usize = 6;
 /// Added to every magnitude before `ln`, so an empty bin scores a large
 /// negative number instead of `-inf`.
 const HPS_MAG_FLOOR: f64 = 1e-6;
-const PARTIAL_WINDOW_FRACTION: f64 = 0.03;
-const PARTIAL_MIN_HALF_BINS: usize = 2;
 const MIN_VALID_PARTIALS: usize = 3;
-const PEAK_NOISE_MULTIPLIER: f64 = 2.0;
-const CONCAVITY_EPSILON: f64 = 1e-15;
 
 // Alias guard (see `DspAnalyzer::disambiguate_f0_seed`).
 
@@ -220,48 +218,35 @@ impl DspAnalyzer {
             *mag_slot = scaled;
         }
 
-        let raw_seed_hz = self.estimate_f0_seed_hps(nyquist_idx)?;
-
-        let interior_count = nyquist_idx.saturating_sub(1);
-        let interior_sum: f64 = self
-            .magnitude_spectrum
-            .get(1..nyquist_idx)
-            .map_or(0.0, |slice| slice.iter().copied().sum());
-        let mean_mag = if interior_count > 0 {
-            interior_sum / usize_to_f64(interior_count)?
-        } else {
-            0.0
-        };
-        let peak_threshold = (PEAK_NOISE_MULTIPLIER * mean_mag).max(f64::MIN_POSITIVE);
-
-        let nyquist_freq_hz = 0.5 * self.config.sample_rate_hz;
-        let max_search_bin = nyquist_idx.saturating_sub(1);
-        let f0_seed_hz = self.disambiguate_f0_seed(
-            raw_seed_hz,
-            max_search_bin,
-            nyquist_freq_hz,
-            peak_threshold,
+        // From here on the stages only read the spectrum, so they get a view of it.
+        let spectrum = Spectrum::new(
+            &self.magnitude_spectrum,
+            self.df_hz,
+            0.5 * self.config.sample_rate_hz,
         )?;
-        let mut partial_count = 0_usize;
 
+        // Rough pitch first, then check it is not an octave or fifth too high.
+        let raw_seed_hz = self.estimate_f0_seed_hps(&spectrum)?;
+        let f0_seed_hz = self.disambiguate_f0_seed(&spectrum, raw_seed_hz)?;
+
+        // Then look for a peak near each multiple of that pitch.
+        let mut partial_count = 0_usize;
         for h in 1..=self.config.max_partials {
             if partial_count >= partials_out.len() {
                 break;
             }
             let h_f64 = usize_to_f64(h)?;
             let f_pred = h_f64 * f0_seed_hz;
-            if !f_pred.is_finite() || f_pred >= nyquist_freq_hz - self.df_hz {
+            if !spectrum.covers(f_pred) {
                 break;
             }
 
-            if let Some((freq_hz, amplitude)) =
-                self.find_harmonic_peak(f_pred, max_search_bin, peak_threshold)?
-            {
+            if let Some(peak) = spectrum.find_peak_near(f_pred)? {
                 if let Some(out_slot) = partials_out.get_mut(partial_count) {
                     *out_slot = PartialPeak {
                         harmonic_number: h,
-                        frequency_hz: freq_hz,
-                        amplitude,
+                        frequency_hz: peak.frequency_hz,
+                        amplitude: peak.amplitude,
                     };
                     partial_count = partial_count.saturating_add(1);
                 }
@@ -312,8 +297,15 @@ impl DspAnalyzer {
         Ok((analysis, reading))
     }
 
-    fn estimate_f0_seed_hps(&self, nyquist_idx: usize) -> Result<f64, TruePitchError> {
-        let max_candidate_bin = nyquist_idx.saturating_sub(1);
+    /// Rough pitch by harmonic product spectrum.
+    ///
+    /// Each candidate fundamental in `[min_freq_hz, max_freq_hz]` is scored by
+    /// how strong the spectrum is at its first few multiples, averaged in log
+    /// magnitude with lower multiples counting more. The winning bin is then
+    /// refined between bins. This is a first guess only: a weak fundamental can
+    /// make it an alias, which `disambiguate_f0_seed` corrects.
+    fn estimate_f0_seed_hps(&self, spectrum: &Spectrum) -> Result<f64, TruePitchError> {
+        let max_candidate_bin = spectrum.last_search_bin();
         if max_candidate_bin < 1 {
             return Err(TruePitchError::InsufficientPartials {
                 found: 0,
@@ -321,8 +313,8 @@ impl DspAnalyzer {
             });
         }
 
-        let min_bin_raw = (self.config.min_freq_hz / self.df_hz).ceil();
-        let max_bin_raw = (self.config.max_freq_hz / self.df_hz).floor();
+        let min_bin_raw = (self.config.min_freq_hz / spectrum.bin_hz()).ceil();
+        let max_bin_raw = (self.config.max_freq_hz / spectrum.bin_hz()).floor();
         if !min_bin_raw.is_finite() || !max_bin_raw.is_finite() {
             return Err(TruePitchError::InsufficientPartials {
                 found: 0,
@@ -358,7 +350,7 @@ impl DspAnalyzer {
                     valid = false;
                     break;
                 };
-                let Some(&mag) = self.magnitude_spectrum.get(bin_idx) else {
+                let Some(mag) = spectrum.magnitude(bin_idx) else {
                     valid = false;
                     break;
                 };
@@ -396,9 +388,7 @@ impl DspAnalyzer {
             });
         }
 
-        let delta = parabolic_delta(&self.magnitude_spectrum, seed_bin);
-        let seed_bin_f64 = usize_to_f64(seed_bin)?;
-        let f0_seed_hz = (seed_bin_f64 + delta) * self.df_hz;
+        let f0_seed_hz = spectrum.refined_hz(seed_bin)?;
 
         if !f0_seed_hz.is_finite()
             || f0_seed_hz < self.config.min_freq_hz
@@ -413,55 +403,14 @@ impl DspAnalyzer {
         Ok(f0_seed_hz)
     }
 
-    fn find_harmonic_peak(
-        &self,
-        f_pred: f64,
-        max_search_bin: usize,
-        peak_threshold: f64,
-    ) -> Result<Option<(f64, f64)>, TruePitchError> {
-        let half_width_hz = PARTIAL_WINDOW_FRACTION * f_pred;
-        let half_bins_est = rounded_nonneg_to_usize(half_width_hz / self.df_hz)?;
-        let half_bins = half_bins_est.max(PARTIAL_MIN_HALF_BINS);
-
-        let center_bin_est = rounded_nonneg_to_usize(f_pred / self.df_hz)?;
-        let center_bin = center_bin_est.clamp(1, max_search_bin);
-
-        let k_start = center_bin.saturating_sub(half_bins).max(1);
-        let k_end = center_bin.saturating_add(half_bins).min(max_search_bin);
-        if k_start > k_end {
-            return Ok(None);
-        }
-
-        let Some(peak_bin) = self.find_best_local_peak(k_start, k_end, peak_threshold) else {
-            return Ok(None);
-        };
-
-        let delta = parabolic_delta(&self.magnitude_spectrum, peak_bin);
-        let peak_bin_f64 = usize_to_f64(peak_bin)?;
-        let freq_hz = (peak_bin_f64 + delta) * self.df_hz;
-        let amplitude = self
-            .magnitude_spectrum
-            .get(peak_bin)
-            .copied()
-            .unwrap_or(0.0);
-
-        if freq_hz.is_finite() && freq_hz > 0.0 && amplitude.is_finite() {
-            Ok(Some((freq_hz, amplitude)))
-        } else {
-            Ok(None)
-        }
-    }
-
     /// Looks for partial peaks at the multiples of `candidate_hz` and records
     /// how well they fit. `reference_hz` is the seed the candidate would
     /// replace; peaks are judged against its multiples.
     fn gather_seed_evidence(
         &self,
+        spectrum: &Spectrum,
         candidate_hz: f64,
         reference_hz: f64,
-        max_search_bin: usize,
-        nyquist_freq_hz: f64,
-        peak_threshold: f64,
     ) -> Result<SeedEvidence, TruePitchError> {
         let mut evidence = SeedEvidence {
             peaks: 0,
@@ -475,29 +424,27 @@ impl DspAnalyzer {
         for h in 1..=self.config.max_partials {
             let h_f64 = usize_to_f64(h)?;
             let predicted_hz = h_f64 * candidate_hz;
-            if !predicted_hz.is_finite() || predicted_hz >= nyquist_freq_hz - self.df_hz {
+            if !spectrum.covers(predicted_hz) {
                 break;
             }
 
-            let Some((freq_hz, amplitude)) =
-                self.find_harmonic_peak(predicted_hz, max_search_bin, peak_threshold)?
-            else {
+            let Some(peak) = spectrum.find_peak_near(predicted_hz)? else {
                 continue;
             };
 
             evidence.peaks = evidence.peaks.saturating_add(1);
-            evidence.total_amplitude += amplitude;
+            evidence.total_amplitude += peak.amplitude;
 
-            if h <= ALIAS_REFINE_MAX_HARMONIC && amplitude > strongest_low_amplitude {
-                strongest_low_amplitude = amplitude;
-                evidence.refined_f0_hz = Some(freq_hz / h_f64);
+            if h <= ALIAS_REFINE_MAX_HARMONIC && peak.amplitude > strongest_low_amplitude {
+                strongest_low_amplitude = peak.amplitude;
+                evidence.refined_f0_hz = Some(peak.frequency_hz / h_f64);
             }
 
-            let multiples_of_reference = freq_hz / reference_hz;
+            let multiples_of_reference = peak.frequency_hz / reference_hz;
             let distance = (multiples_of_reference - multiples_of_reference.round()).abs();
             if distance > ALIAS_OFF_MULTIPLE_TOLERANCE {
                 evidence.off_multiple_peaks = evidence.off_multiple_peaks.saturating_add(1);
-                evidence.off_multiple_amplitude += amplitude;
+                evidence.off_multiple_amplitude += peak.amplitude;
             }
         }
 
@@ -517,19 +464,11 @@ impl DspAnalyzer {
     /// cover the worst case (`4x` is `2x` of `2x`).
     fn disambiguate_f0_seed(
         &self,
+        spectrum: &Spectrum,
         initial_seed_hz: f64,
-        max_search_bin: usize,
-        nyquist_freq_hz: f64,
-        peak_threshold: f64,
     ) -> Result<f64, TruePitchError> {
         let mut seed_hz = initial_seed_hz;
-        let mut current = self.gather_seed_evidence(
-            seed_hz,
-            seed_hz,
-            max_search_bin,
-            nyquist_freq_hz,
-            peak_threshold,
-        )?;
+        let mut current = self.gather_seed_evidence(spectrum, seed_hz, seed_hz)?;
 
         for _ in 0..ALIAS_MAX_STEPS {
             let mut replaced = false;
@@ -540,13 +479,7 @@ impl DspAnalyzer {
                     continue;
                 }
 
-                let candidate = self.gather_seed_evidence(
-                    candidate_hz,
-                    seed_hz,
-                    max_search_bin,
-                    nyquist_freq_hz,
-                    peak_threshold,
-                )?;
+                let candidate = self.gather_seed_evidence(spectrum, candidate_hz, seed_hz)?;
 
                 let explains_enough = candidate.peaks >= MIN_VALID_PARTIALS
                     && candidate.peaks.saturating_add(ALIAS_MAX_PEAK_DEFICIT) >= current.peaks;
@@ -573,72 +506,6 @@ impl DspAnalyzer {
 
         Ok(seed_hz)
     }
-
-    fn find_best_local_peak(
-        &self,
-        k_start: usize,
-        k_end: usize,
-        peak_threshold: f64,
-    ) -> Option<usize> {
-        let mut best_idx: Option<usize> = None;
-        let mut best_mag = f64::NEG_INFINITY;
-
-        for k in k_start..=k_end {
-            if k == 0 {
-                continue;
-            }
-            let prev_idx = k.saturating_sub(1);
-            let next_idx = k.saturating_add(1);
-
-            let (Some(&prev_mag), Some(&curr_mag), Some(&next_mag)) = (
-                self.magnitude_spectrum.get(prev_idx),
-                self.magnitude_spectrum.get(k),
-                self.magnitude_spectrum.get(next_idx),
-            ) else {
-                continue;
-            };
-
-            let is_local_max = curr_mag >= prev_mag && curr_mag >= next_mag;
-            if is_local_max && curr_mag >= peak_threshold && curr_mag > best_mag {
-                best_mag = curr_mag;
-                best_idx = Some(k);
-            }
-        }
-
-        best_idx
-    }
-}
-
-fn parabolic_delta(spectrum: &[f64], peak_idx: usize) -> f64 {
-    if peak_idx == 0 {
-        return 0.0;
-    }
-    let prev_idx = peak_idx.saturating_sub(1);
-    let next_idx = peak_idx.saturating_add(1);
-
-    let (Some(&alpha), Some(&beta), Some(&gamma)) = (
-        spectrum.get(prev_idx),
-        spectrum.get(peak_idx),
-        spectrum.get(next_idx),
-    ) else {
-        return 0.0;
-    };
-
-    if !alpha.is_finite() || !beta.is_finite() || !gamma.is_finite() || beta <= 0.0 {
-        return 0.0;
-    }
-
-    let denom = alpha - 2.0 * beta + gamma;
-    if !denom.is_finite() || denom >= -CONCAVITY_EPSILON * beta {
-        return 0.0;
-    }
-
-    let delta = 0.5 * (alpha - gamma) / denom;
-    if !delta.is_finite() {
-        return 0.0;
-    }
-
-    delta.clamp(-0.5, 0.5)
 }
 
 #[cfg(test)]
