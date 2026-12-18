@@ -16,10 +16,10 @@ Tools exist that measure inharmonicity (mostly for pianos) and tools that design
 
 ## Try it
 
-**The quickest way:** open <https://tiuin.github.io/truepitch/> in a browser and press **Start Tuner**. It is a copy of the app built from `main` by GitHub Actions (see [`docs/deploying.md`](docs/deploying.md)), served over HTTPS, which the microphone needs. It is still a pre-release, but so far seems to work OK. It has been tried on one Android phone (Chrome browser, against an acoustic guitar, electric bass guitar, ukulele, ...), and not yet on a tablet or an iPhone or iPad (but it should work). On a real machine, the hand tests in [`TESTING.md`](TESTING.md) used the local build below, not this copy. It has also been tested on a Linux PC with a USB headset microphone.
+**The quickest way:** open <https://tiuin.github.io/truepitch/> in a browser and press **Start Tuner**. It is a copy of the app built from `main` by GitHub Actions (see [`docs/deploying.md`](docs/deploying.md)), served over HTTPS, which the microphone needs. It is still a pre-release, but so far seems to work OK. It has been tried on one Android phone (Chrome browser, against an acoustic guitar, electric bass guitar, ukulele, ...), and not yet on a tablet or an iPhone or iPad, so it is not known whether it works there. On a real machine, the hand tests in [`TESTING.md`](TESTING.md) used the local build below, not this copy. It has also been tested on a Linux PC with a USB headset microphone.
 
 **Let me know if you have tried it**
-If you have tried it on different kinds of devices (Android, iPhone) and against different kinds of instruments, let me know.
+If you have tried it on different kinds of devices (Android, iPhone) and against different kinds of instruments, let me know by [opening an issue](https://github.com/tiuin/truepitch/issues/new). Please say which device and browser, which instrument and strings, and what happened (worked, finicky or failed). If you can, include what the **Sample Rate** and **Input Level** readouts showed.
 [`TESTING.md`](TESTING.md) tries to keep a list of such manual tests.
 
 **To build it yourself,** there is no prebuilt download. You need a Unix shell (developed on Linux), `make`, `python3`, and:
