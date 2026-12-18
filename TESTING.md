@@ -54,6 +54,7 @@ The automated tests cannot hear a real string. This log records what a person di
 |---|---|---|---|---|---|---|
 | 2026-12-18 | `9b49a48`, `make serve-web`, local page | Ubuntu 26.04, Firefox 161 | Jabra EVOLVE 20 MS (USB headset) | Steel-string acoustic guitar: E A D G B E. Electric bass, unplugged: E A D G. | Each string was checked with a clip-on tuner. Then each string was played into the app one at a time and compared with the clip-on tuner. | Worked on every string. The bass low E (about 41 Hz) was finicky but worked. |
 | 2026-12-18 | `9b49a48` (code unchanged through `233c897`), `make serve-web`, local page | Ubuntu 26.04, Chrome 159 | Jabra EVOLVE 20 MS (USB headset) | As the Firefox row. | As the Firefox row. | Same result as the Firefox row. |
+| 2026-12-18 | `b454db0` (the `dsp/` split; `make serve-web` rebuilds the wasm on every run), local page | Ubuntu 26.04, Firefox 161 and Chrome 159 | Jabra EVOLVE 20 MS (USB headset) | Steel-string acoustic guitar: E A D G B E. Electric bass, unplugged: E A D G. | Re-ran the earlier hand test after the `dsp.rs` refactor. | Still worked in both browsers. Not recorded: whether each string was re-checked against the clip-on tuner, and whether the bass low E was as finicky as before. |
 
 Not recorded for these rows: the Sample Rate and Input Level readouts, room noise, readings in cents, the webcam mic, a custom `.scl` file, and offline start-up with the server stopped.
 

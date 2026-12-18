@@ -22,7 +22,7 @@ TP-01 to TP-09 shipped as `v0.1.0` (pre-release). TP-13 came after it. The ticke
 | TP-07 | `truepitch-wasm`: `TruePitchSession` (plain Rust) and `WasmPitchSession` | `process_frame` returns a `FrameOutcome` (`SPEC.md` section 6). |
 | TP-08 | `web/` PWA: manifest, service worker, `AudioWorklet` bridge | Manual offline check still open; see TP-10. |
 | TP-09 | Alias guard for weak fundamentals, `partials_used` and `rms_db` readouts, 16384-sample frames, `v0.1.0` | The guard has no frequency limit, so it also rescues notes above 100 Hz. |
-| TP-13 | `dsp.rs` split by job into `dsp/` (see `docs/architecture.md`): the analyzer, `Spectrum`, the seed and alias guard, the partial collection, the fit, the scale match, the types and the conversions | Behaviour unchanged: output byte-identical on about 13,000 synthetic frames before and after. `extract_partials` went from 145 lines to about 25 and `estimate_f0_seed_hps` from 103 to 41. |
+| TP-13 | `dsp.rs` split by job into `dsp/` (see `docs/architecture.md`): the analyzer, `Spectrum`, the seed and alias guard, the partial collection, the fit, the scale match, the types and the conversions | Behaviour unchanged: output byte-identical on about 13,000 synthetic frames before and after, and the hand test (guitar and bass, Firefox and Chrome) still worked afterwards (see `TESTING.md`). `extract_partials` went from 145 lines to about 25 and `estimate_f0_seed_hps` from 103 to 41. |
 
 ---
 
