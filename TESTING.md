@@ -53,8 +53,13 @@ The automated tests cannot hear a real string. This log records what a person di
 | Date | Build | OS and browser | Microphone | Instrument and strings | How | Result |
 |---|---|---|---|---|---|---|
 | 2026-12-18 | `9b49a48`, `make serve-web`, local page | Ubuntu 26.04, Firefox 161 | Jabra EVOLVE 20 MS (USB headset) | Steel-string acoustic guitar: E A D G B E. Electric bass, unplugged: E A D G. | Each string was checked with a clip-on tuner. Then each string was played into the app one at a time and compared with the clip-on tuner. | Worked on every string. The bass low E (about 41 Hz) was finicky but worked. |
+| 2026-12-18 | `9b49a48` (code unchanged through `233c897`), `make serve-web`, local page | Ubuntu 26.04, Chrome 159 | Jabra EVOLVE 20 MS (USB headset) | As the Firefox row. | As the Firefox row. | Same result as the Firefox row. |
 
-Not recorded for that row: the Sample Rate and Input Level readouts, room noise, readings in cents, a second browser, the webcam mic, offline start-up, a custom `.scl` file.
+Not recorded for these rows: the Sample Rate and Input Level readouts, room noise, readings in cents, the webcam mic, a custom `.scl` file, and offline start-up with the server stopped.
+
+**Other hand checks**
+- 2026-12-18, Firefox 161 and Chrome 159: closed the browser, reopened it and reloaded the app, with `make serve-web` still running. It loaded and worked. This is **not** an offline test. On `localhost` the service worker asks the network first (`web/sw.js`), so a running server is always used.
+- **To test offline start-up:** load the page once, stop the server (Ctrl+C in the `make serve-web` terminal), then reload. The page and the tuner should still work from the service worker's cache. The Offline badge follows the browser's own online or offline state, so stopping the server will not show it. To see the badge in Chrome, use DevTools, Network tab, Offline.
 
 **To add a row**
 - **Build:** the commit (`git describe --tags --always`) and how you ran it.
@@ -67,6 +72,6 @@ Not recorded for that row: the Sample Rate and Input Level readouts, room noise,
 
 ## Not tested automatically
 
-The microphone, the `AudioWorklet`, the service worker and offline caching have no automated test. The field-test log above covers the microphone and `AudioWorklet` on one setup. See `BACKLOG.md` TP-10 for what is still open.
+The microphone, the `AudioWorklet`, the service worker and offline caching have no automated test. The field-test log above covers the microphone and `AudioWorklet` on one machine and microphone, in two browsers. It does not cover the service worker with the server stopped. See `BACKLOG.md` TP-10 for what is still open.
 
 Keep audio decoding in test code (`tests/`), not in `truepitch-core` or `truepitch-wasm`.

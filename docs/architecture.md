@@ -95,4 +95,4 @@ These are in [BACKLOG.md](../BACKLOG.md). They are listed here so you do not mis
 - **`dsp.rs` is too big** (TP-13). About 900 lines of code and 545 of tests. `extract_partials` is 145 lines.
 - **Two copies of the worklet** (TP-14). `web/` and `web-harness/` have drifted apart.
 - **Accuracy is measured only on synthetic strings** (TP-12). The original 0.15-cent target was not reached, and the cause is unknown.
-- **Little hand testing of the browser app** (TP-10). One setup has been tried: Firefox on Ubuntu with a USB headset, a guitar and a bass (see `TESTING.md`). There is also no hosted version, phone install or phone test (TP-16 to TP-18).
+- **Little hand testing of the browser app** (TP-10). One machine and microphone have been tried: Firefox and Chrome on Ubuntu with a USB headset, a guitar and a bass (see `TESTING.md`). There is also no hosted version, phone install or phone test (TP-16 to TP-18).

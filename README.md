@@ -2,7 +2,7 @@
 
 A string-instrument tuner that corrects for string stiffness and can tune to any [Scala (`.scl`)](https://www.huygens-fokker.org/scala/scl_format.html) scale, not only twelve-tone equal temperament. It runs in your browser, works offline, and your audio never leaves your device.
 
-> **Status: early pre-release (`v0.1.0`).** The signal processing is tested on synthetic strings and one recording (apparently a guitar low E, strongest peak near 82 Hz). The browser app has been tried by hand on one setup (Firefox on Ubuntu, a USB headset mic, an acoustic guitar and an electric bass), recorded in [`TESTING.md`](TESTING.md). Nothing else has been tried. Read [Known limitations](#known-limitations) before relying on it.
+> **Status: early pre-release (`v0.1.0`).** The signal processing is tested on synthetic strings and one recording (apparently a guitar low E, strongest peak near 82 Hz). The browser app has been tried by hand on one machine and microphone (Ubuntu, a USB headset mic, an acoustic guitar and an electric bass), in Firefox and in Chrome, recorded in [`TESTING.md`](TESTING.md). Nothing else has been tried. Read [Known limitations](#known-limitations) before relying on it.
 
 ## Why another tuner?
 
@@ -42,7 +42,7 @@ make serve-web
 
 If `make serve-web` stops with `Error: wasm-bindgen not found on PATH`, run the `export` line above and try again.
 
-Open <http://127.0.0.1:8080/> and press **Start Tuner**. The browser asks for microphone access. Microphone capture only works on `localhost` / `127.0.0.1` or over HTTPS, so opening `index.html` straight from disk will not work. It needs a browser that supports `AudioWorklet`. Firefox on Ubuntu has been tried by hand; no other browser has (see [Known limitations](#known-limitations)).
+Open <http://127.0.0.1:8080/> and press **Start Tuner**. The browser asks for microphone access. Microphone capture only works on `localhost` / `127.0.0.1` or over HTTPS, so opening `index.html` straight from disk will not work. It needs a browser that supports `AudioWorklet`. Firefox 161 and Chrome 159 on Ubuntu have been tried by hand; no other browser has (see [Known limitations](#known-limitations)).
 
 ## Using the tuner
 
@@ -75,12 +75,12 @@ The tuner looks for fundamentals from 28 Hz to 1500 Hz. That covers a 5-string b
 
 ### Offline use
 
-After the first load, a service worker keeps the app's files so it can start without a network, and an **Offline** badge appears when the browser is offline. The app's only network request is for its own files. Starting it offline has not been tested by hand yet.
+After the first load, a service worker keeps the app's files so it can start without a network, and an **Offline** badge appears when the browser is offline. The app's only network request is for its own files. Starting it with the server stopped has not been tested by hand yet. Restarting the browser with the server still running worked in Firefox and Chrome, but on `localhost` that goes to the network, so it does not test the cache.
 
 ## Known limitations
 
 **Not yet verified**
-- By hand, only one setup has been tried: Firefox on Ubuntu, a USB headset mic, a steel-string acoustic guitar (E A D G B E) and an unplugged electric bass (E A D G), each string cross-checked against a clip-on tuner. It worked. Other browsers, other microphones, phones and tablets, offline start-up and the service worker have not been tested. The only automated browser-side check runs the compiled WebAssembly in Node.
+- By hand, only one machine and microphone have been tried: Ubuntu, a USB headset mic, a steel-string acoustic guitar (E A D G B E) and an unplugged electric bass (E A D G), each string cross-checked against a clip-on tuner, in Firefox and in Chrome. It worked in both. Other microphones, other browsers, phones and tablets, and offline start-up with the server stopped have not been tested. The only automated browser-side check runs the compiled WebAssembly in Node.
 - The accuracy figures below come from synthetic signals. The hand test compared the app with clip-on tuners but recorded no figures in cents, and room noise was not recorded. Apart from that, real rooms and real microphones are not measured, and there is one recording, apparently a guitar low E.
 
 **Accuracy**
