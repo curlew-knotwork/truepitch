@@ -110,7 +110,7 @@ On this repository that run fails `a_pitch_just_flat_of_the_octave_is_degree_zer
 
 ## What the evidence does not show
 
-- It does not show the code is free of bugs. The browser app has been tried by hand on one machine and microphone only (see `TESTING.md`), and the fit-quality check (TP-11) was tuned on synthetic noise only.
+- It does not show the code is free of bugs. The browser app has been tried by hand on one Ubuntu machine and one Android phone only (see `TESTING.md`), and the fit-quality check (TP-11) was tuned on synthetic noise only.
 - It does not compare against work done without an LLM. There is no baseline here for speed or defect rate.
 - It covers one agent, one maintainer and one small project.
 - The accuracy figures come from synthetic strings. Real instruments and rooms are mostly unmeasured.

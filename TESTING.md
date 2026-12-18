@@ -14,14 +14,16 @@ cargo check -p truepitch-wasm --target wasm32-unknown-unknown
 
 | Location | What it checks |
 |---|---|
-| `crates/truepitch-core/src/*.rs` (`mod tests`) | Parsing, config bounds, error messages, scale matching, the DSP stages on synthetic strings, weak-fundamental guitar and bass. |
+| `crates/truepitch-core/src/` (`mod tests`, including `dsp/`) | Parsing, config bounds, error messages, scale matching, the DSP stages on synthetic strings, weak-fundamental guitar and bass. |
 | `crates/truepitch-core/tests/accuracy.rs` | `f0` error on clean synthetic strings stays within the figures in `SPEC.md` section 4.1. |
 | `crates/truepitch-core/tests/low_string.rs` | A 5-string bass low B (30.87 Hz) is read at its own pitch with the app's 28 Hz limit, and an octave high with a 40 Hz limit. |
 | `crates/truepitch-core/tests/alias_guard.rs` | A weak-fundamental note above 100 Hz is not read an octave high, at two noise levels. |
+| `crates/truepitch-core/tests/poor_fit.rs` | Noise-only frames read less than 3% of the time, and clean low notes are not refused (the fit-quality check, `SPEC.md` section 4.2). |
 | `crates/truepitch-core/tests/zero_alloc.rs` | A counting allocator proves `analyze_frame`, `analyze_and_tune` and `ScalaScale::evaluate` make no heap calls. This is an integration test because the allocator needs `unsafe`. |
 | `crates/truepitch-wasm/src/lib.rs` | Which errors count as "no pitch this frame". |
 | `crates/truepitch-wasm/tests/fixtures.rs` | WAV reading, stepping a session across a recording, and the optional real-WAV check. |
 | `web/test/boundary.test.mjs` | The compiled wasm, called from Node the way the worklet calls it. Run with `make test-web`. |
+| `web/test/page.test.mjs` | `index.html` and `app.js` agree: every id the script looks up exists, ids are unique, the About dialog is unstamped in the repository. Run with `make test-web`. |
 
 Test helpers for synthetic strings live in `crates/truepitch-core/tests/common/mod.rs`.
 
@@ -57,7 +59,7 @@ The automated tests cannot hear a real string. This log records what a person di
 | 2026-12-18 | `187f45d` (the `dsp/` split; `make serve-web` rebuilds the wasm on every run), local page | Ubuntu 26.04, Firefox 161 and Chrome 159 | Jabra EVOLVE 20 MS (USB headset) | Steel-string acoustic guitar: E A D G B E. Electric bass, unplugged: E A D G. | Re-ran the earlier hand test after the `dsp.rs` refactor. | Still worked in both browsers. Not recorded: whether each string was re-checked against the clip-on tuner, and whether the bass low E was as finicky as before. |
 | 2026-12-18 | `cf9fa6c`, the hosted copy, then at curlew-knotwork.github.io/truepitch (the account is now `tiuin`; same build) | OnePlus 11 5G, OxygenOS 16.0.5 (Android), Chrome (version not recorded) | phone's own microphone | GCEA ukulele. String material and exact tuning not recorded. | Opened the hosted page in the phone's browser and tuned the ukulele. What it was compared against is not recorded. | Reported as "worked fine". Not recorded: per-string results, the Sample Rate and Input Level readouts, the status shown, room noise, installing it, offline, the layout or screen behaviour. |
 
-Commit hashes in this file and the other docs were renumbered on 2026-12-18, when the repository history was rewritten to replace the author email address (file contents are identical; the hashes are not). They refer to the rewritten history. The cache name `truepitch-fb6f08b` on the live site, in `docs/deploying.md`, is the one exception: that is a literal string in the build already deployed, made from the commit that is now `cf9fa6c`, and the next deploy replaces it.
+Commit hashes in this file and the other docs were renumbered on 2026-12-18, when the repository history was rewritten to replace the author email address (file contents are identical; the hashes are not). They refer to the rewritten history. The cache name `truepitch-fb6f08b` on the live site, in `docs/deploying.md`, is the one exception: it was the cache name of the first build deployed, made from the commit that is now `cf9fa6c`. Later deploys carry their own hash, so the live site no longer uses it.
 
 Not recorded for the Ubuntu rows: the Sample Rate and Input Level readouts, room noise, readings in cents, the webcam mic, a custom `.scl` file, and offline start-up with the server stopped.
 

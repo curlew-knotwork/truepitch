@@ -36,13 +36,14 @@ The browser delivers audio in small blocks. The worklet keeps a ring buffer and,
 | `.../config.rs` | `AnalyzerConfig` and `validate`, the single gate for settings. |
 | `.../scala.rs` | `.scl` parsing and `ScalaScale::evaluate`. |
 | `.../dsp.rs` and `.../dsp/` | The analysis pipeline, one file per job. `dsp.rs` is a short map: the stages as a table, then the module list. `dsp/analyzer.rs` owns the FFT plan and buffers and runs the stages. `dsp/spectrum.rs` is the read-only view of one frame's magnitudes with the peak finding. `dsp/seed.rs` is the rough pitch and the alias guard. `dsp/partials.rs` collects the partials. `dsp/fit.rs` is the stiffness fit. `dsp/tuner.rs` maps an estimate to a scale. `dsp/types.rs` holds the values passed between stages, and `dsp/numeric.rs` the checked conversions. Each file opens with a short note on its job, and its unit tests sit beside it. |
-| `crates/truepitch-core/tests/` | `zero_alloc.rs`, `accuracy.rs`, `alias_guard.rs`, plus `common/` helpers that build synthetic strings. |
+| `crates/truepitch-core/tests/` | `zero_alloc.rs`, `accuracy.rs`, `alias_guard.rs`, `low_string.rs`, `poor_fit.rs`, plus `common/` helpers that build synthetic strings. |
 | `crates/truepitch-wasm/src/lib.rs` | `TruePitchSession` (plain Rust, testable on the host), `FrameOutcome`, and `WasmPitchSession` (wasm32 only). |
 | `crates/truepitch-wasm/tests/fixtures.rs` | A test-only WAV reader and a runner that steps a session across a recording. |
 | `web/pitch-worklet.js` | The audio-thread side: ring buffer, hop timing, one `process_frame` call per hop. |
 | `web/app.js`, `web/scales.js` | Main-thread UI, settings in `localStorage`, the built-in scales. |
 | `web/sw.js` | Service worker: the precache list and the cache name. |
 | `web/test/boundary.test.mjs` | Runs the compiled wasm from Node through the calls the worklet makes. |
+| `web/test/page.test.mjs` | Checks that `index.html` and `app.js` agree on element ids, and that the About dialog is unstamped in the repository. |
 | `web-harness/` | A page that plays a WAV file through the same kind of worklet. It has its own copy of the worklet files, which have drifted from `web/` (TP-14). |
 
 The worklet and the main thread talk by messages. In: `init`, `configure`, `setRootHz`. Out: `ready`, `configured`, `error`, `reading`, and `status` (sent after 4 quiet or unstable hops in a row).

@@ -1,8 +1,8 @@
 # TruePitch
 
-A string-instrument tuner that corrects for string stiffness and can tune to any [Scala (`.scl`)](https://www.huygens-fokker.org/scala/scl_format.html) scale, not only twelve-tone equal temperament. It runs in your browser, works offline, and your audio never leaves your device.
+A musical instrument tuner that can tune to any [Scala (`.scl`)](https://www.huygens-fokker.org/scala/scl_format.html) scale, not only twelve-tone equal temperament. It is built for plucked and struck strings, so it also corrects for string stiffness. It runs in your browser, works offline, and your audio never leaves your device.
 
-> **Status: early pre-release, version 0.2.0 (not yet tagged or released; the latest release is `v0.1.0`).** The signal processing is tested on synthetic strings and one recording (apparently a guitar low E, strongest peak near 82 Hz). The browser app has been tried by hand on one machine and microphone (Ubuntu, a USB headset mic, an acoustic guitar and an electric bass), in Firefox and in Chrome, recorded in [`TESTING.md`](TESTING.md). Nothing else has been tried. Read [Known limitations](#known-limitations) before relying on it.
+> **Status: early pre-release, version 0.2.0 (not yet tagged or released; the latest release is `v0.1.0`).** The signal processing is tested on synthetic strings and one recording (apparently a guitar low E, strongest peak near 82 Hz). The browser app has been tried by hand on one Ubuntu machine (a USB headset mic, an acoustic guitar and an electric bass) in Firefox and Chrome, and on one Android phone (Chrome, a ukulele), recorded in [`TESTING.md`](TESTING.md). Nothing else has been tried. Read [Known limitations](#known-limitations) before relying on it.
 
 ## Why another tuner?
 
@@ -44,7 +44,7 @@ make serve-web
 
 If `make serve-web` stops with `Error: wasm-bindgen not found on PATH`, run the `export` line above and try again.
 
-Open <http://127.0.0.1:8080/> and press **Start Tuner**. The browser asks for microphone access. Microphone capture only works on `localhost` / `127.0.0.1` or over HTTPS, so opening `index.html` straight from disk will not work. It needs a browser that supports `AudioWorklet`. Firefox 161 and Chrome 159 on Ubuntu have been tried by hand; no other browser has (see [Known limitations](#known-limitations)).
+Open <http://127.0.0.1:8080/> and press **Start Tuner**. The browser asks for microphone access. Microphone capture only works on `localhost` / `127.0.0.1` or over HTTPS, so opening `index.html` straight from disk will not work. It needs a browser that supports `AudioWorklet`. Firefox 161 and Chrome 159 on Ubuntu have been tried by hand with this local build, and Chrome on Android with the hosted copy; no other browser has (see [Known limitations](#known-limitations)).
 
 ## Using the tuner
 
@@ -79,12 +79,12 @@ The tuner looks for fundamentals from 28 Hz to 1500 Hz. That covers a 5-string b
 
 ### Offline use
 
-After the first load, a service worker keeps the app's files so it can start without a network, and an **Offline** badge appears when the browser is offline. The app's only network request is for its own files. Starting it with the server stopped has not been tested by hand yet. Restarting the browser with the server still running worked in Firefox and Chrome, but on `localhost` that goes to the network, so it does not test the cache.
+After the first load, a service worker keeps the app's files so it can start without a network, and an **Offline** badge appears when the browser is offline. The app's only network request is for its own files. Starting it with the server stopped has not been tested by hand. On the hosted copy, a scripted browser run reloaded and tuned with the network switched off (emulated, with a fake microphone; see [`docs/deploying.md`](docs/deploying.md)). Restarting the browser with the server still running worked in Firefox and Chrome, but on `localhost` that goes to the network, so it does not test the cache.
 
 ## Known limitations
 
 **Not yet verified**
-- By hand, only one machine and microphone have been tried: Ubuntu, a USB headset mic, a steel-string acoustic guitar (E A D G B E) and an unplugged electric bass (E A D G), each string cross-checked against a clip-on tuner, in Firefox and in Chrome. It worked in both. Other microphones, other browsers, phones and tablets, and offline start-up with the server stopped have not been tested. The only automated browser-side check runs the compiled WebAssembly in Node.
+- By hand, on a computer, only one machine and microphone have been tried: Ubuntu, a USB headset mic, a steel-string acoustic guitar (E A D G B E) and an unplugged electric bass (E A D G), each string cross-checked against a clip-on tuner, in Firefox and in Chrome. It worked in both. The hosted copy has also had one hand test on an Android phone (OnePlus 11 5G, Chrome, a ukulele), reported as working, with few details recorded. Other microphones, other browsers, tablets, iPhones and iPads, a guitar or bass on a phone, and offline start-up with the server stopped have not been tested by hand. The only automated browser-side check runs the compiled WebAssembly in Node.
 - The accuracy figures below come from synthetic signals. The hand test compared the app with clip-on tuners but recorded no figures in cents, and room noise was not recorded. Apart from that, real rooms and real microphones are not measured, and there is one recording, apparently a guitar low E.
 
 **Accuracy**
@@ -92,6 +92,7 @@ After the first load, a service worker keeps the app's files so it can start wit
 - Pure tones are not measured. Noise is measured only with synthetic noise (see below).
 
 **What it cannot do**
+- **Built for strings; tried on a few.** The method assumes a plucked or struck string with several clear overtones. It has been tried by hand on a guitar, an electric bass and a ukulele. Mandolin, piano and harp are in scope in [`SPEC.md`](SPEC.md) but have not been tried. Bowed strings, wind instruments and voice have not been tried either, and a pure or very mellow tone gives no reading (below).
 - **One note at a time.** Chords and several strings ringing together will confuse it.
 - **A pure tone shows "Searching".** The fit needs at least 3 overtones, so a sine wave, a tuning fork or a very mellow tone will not give a reading.
 - **A quiet low string is harder.** In the hand test, the low E of an unplugged electric bass (about 41 Hz) worked but was finicky. The cause has not been investigated.
@@ -189,7 +190,7 @@ Fed a synthetic 110 Hz string with `B = 0.0004`, this prints `110.06 Hz, degree 
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check -p truepitch-wasm --target wasm32-unknown-unknown
-make test-web      # the compiled wasm, called from Node (needs Node 20+)
+make test-web      # the compiled wasm called from Node, and a check that index.html and app.js agree (needs Node 20+)
 make verify        # tests, Clippy, wasm32 check and Clippy, and a syntax check of the web scripts (does not run test-web)
 ```
 

@@ -48,7 +48,7 @@ Open the address in Chrome on Android or Safari on iPhone or iPad and press **St
 The live address is <https://tiuin.github.io/truepitch/>. The account was renamed from `curlew-knotwork` to `tiuin` after the first deploy, and GitHub Pages did not redirect: the old address `curlew-knotwork.github.io/truepitch/` now returns 404, so any phone bookmark or installed copy made from it needs replacing. The checks below were made at the old address, on the first successful deploy (commit `cf9fa6c`); the same build is served at the new one, and the checks were repeated there (see the end of this section). A scripted headless Chrome 159 run checked:
 
 - Every file the app needs returns 200 over HTTPS with the right type, including `pkg/truepitch_wasm_bg.wasm` as `application/wasm`. The developer-only `test/boundary.test.mjs` returns 404, as intended.
-- The published service worker's cache is named `truepitch-fb6f08b`, the commit it was built from. It registered, activated and cached the app.
+- The published service worker's cache was named `truepitch-fb6f08b` (the commit it was built from; that commit is now `cf9fa6c` after the history rewrite). It registered, activated and cached the app.
 - With a fake microphone playing a synthetic 110 Hz string (`B` = 4e-4, 8 partials), pressing **Start Tuner** produced: status **Tracking**, note **A2**, +0.5 cents, f0 110.03 Hz, `B` 3.82e-4, 8 partials, 48000 Hz. The worklet, the wasm and the analysis all ran from the live site.
 - With the network switched off in the browser (DevTools emulation) the page reloaded and tuned again, with the **Offline** badge showing. A page without a working service worker cannot load with the network off. Unlike `localhost`, where the worker asks the network first, `github.io` takes the cache-first path, so this does exercise the cache.
 - No console errors or warnings.
@@ -57,8 +57,11 @@ This is a headless browser with a fake microphone and a synthetic signal. It is 
 
 After the rename, the same script was run against `https://tiuin.github.io/truepitch/` (same build, `cf9fa6c`) and gave the same readings: Tracking, A2, +0.5 cents, f0 110.03 Hz, `B` 3.82e-4, 8 partials; the reload with the network off worked; no console errors. The files returned the same types, the wasm as `application/wasm`.
 
+On build `63152ec`, the first with the About dialog, the live site was checked again: the dialog showed `0.2.0 (build 63152ec)` and the build date, opened from the i button and closed with Escape, the Close button and a tap outside it at five screen sizes, and the tuner and offline reload gave the same readings as before. Same limits as above: a headless browser, not a phone.
+
+**History.** The first run (the push that added the workflow) passed every build step but failed at `actions/deploy-pages` with a 404, because Pages was not yet enabled. After Pages was enabled the next run deployed.
+
 ## What is not tested
 
-- **History.** The first run (the push that added the workflow) passed every build step but failed at `actions/deploy-pages` with a 404, because Pages was not yet enabled. After Pages was enabled the next run deployed.
 - The runner needed nothing beyond what `ubuntu-latest` already has (`rustup`, Node, `make`, `curl`); the install step worked first time.
 - The live copy has had one hand test: Chrome on a OnePlus 11 5G (Android), a GCEA ukulele, reported as working, with few details recorded (`TESTING.md`). Nothing has been tried on iOS, on a tablet, or with a guitar or bass on a phone. See TP-18 for what to record. Offline was emulated by the browser; switching a real device to airplane mode is still worth doing.
