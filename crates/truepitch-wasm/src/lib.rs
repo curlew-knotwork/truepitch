@@ -88,8 +88,8 @@ mod outcome {
         Reading,
         /// The frame is below the noise floor.
         Quiet,
-        /// There is sound, but no usable pitch in it: too few partials, or a fit
-        /// that is not physical.
+        /// There is sound, but no usable pitch in it: too few partials, a fit
+        /// that is not physical, or partials that do not fit one string (noise).
         Unstable,
     }
 
@@ -100,7 +100,8 @@ mod outcome {
             match err {
                 TruePitchError::SignalBelowNoiseFloor { .. } => Some(Self::Quiet),
                 TruePitchError::InsufficientPartials { .. }
-                | TruePitchError::UnphysicalInharmonicity { .. } => Some(Self::Unstable),
+                | TruePitchError::UnphysicalInharmonicity { .. }
+                | TruePitchError::PoorFit { .. } => Some(Self::Unstable),
                 _ => None,
             }
         }
@@ -247,7 +248,12 @@ mod tests {
             required: 3,
         };
         let unphysical = TruePitchError::UnphysicalInharmonicity { b: 0.5 };
+        let poor_fit = TruePitchError::PoorFit { residual: 0.05 };
         assert_eq!(FrameOutcome::from_error(&quiet), Some(FrameOutcome::Quiet));
+        assert_eq!(
+            FrameOutcome::from_error(&poor_fit),
+            Some(FrameOutcome::Unstable)
+        );
         assert_eq!(FrameOutcome::from_error(&few), Some(FrameOutcome::Unstable));
         assert_eq!(
             FrameOutcome::from_error(&unphysical),

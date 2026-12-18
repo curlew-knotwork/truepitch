@@ -32,6 +32,12 @@ pub enum TruePitchError {
     /// The fitted stiffness `b` is outside the physical range, or the fit has
     /// no positive `f0^2` intercept (then `b` is `NaN`).
     UnphysicalInharmonicity { b: f64 },
+    /// The partials found are real spectral peaks, but they do not lie on the
+    /// curve of one stiff string, so they are probably not one note (noise,
+    /// hum, two strings at once). `residual` is how far they miss the curve, as
+    /// a fraction of its height. Like `InsufficientPartials` it is normal in a
+    /// noisy room: skip the frame.
+    PoorFit { residual: f64 },
     /// The text is not a valid Scala `.scl` file. The message says why.
     ScalaParseError(&'static str),
 }
@@ -67,6 +73,10 @@ impl fmt::Display for TruePitchError {
             Self::UnphysicalInharmonicity { b } => {
                 write!(f, "unphysical inharmonicity coefficient B: {b}")
             }
+            Self::PoorFit { residual } => write!(
+                f,
+                "partials do not fit one string: residual {residual:.4} of the fitted curve"
+            ),
             Self::ScalaParseError(msg) => write!(f, "invalid Scala (.scl) data: {msg}"),
         }
     }
@@ -91,6 +101,13 @@ mod tests {
     }
 
     #[test]
+    fn a_poor_fit_says_how_poor() {
+        let message = TruePitchError::PoorFit { residual: 0.0421 }.to_string();
+        assert!(message.contains("0.0421"), "{message}");
+        assert!(message.contains("one string"), "{message}");
+    }
+
+    #[test]
     fn all_error_variants_implement_display_and_error() -> Result<(), fmt::Error> {
         let variants = [
             TruePitchError::InvalidConfig("bad config"),
@@ -109,6 +126,7 @@ mod tests {
                 required: 3,
             },
             TruePitchError::UnphysicalInharmonicity { b: -0.001 },
+            TruePitchError::PoorFit { residual: 0.05 },
             TruePitchError::ScalaParseError("unexpected EOF"),
         ];
 

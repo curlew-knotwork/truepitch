@@ -11,8 +11,9 @@
 //! does not allocate: the fit makes two passes over the slice instead of
 //! collecting points.
 //!
-//! Known gap (BACKLOG TP-11): nothing checks how well the line fits. Any three
-//! peaks with distinct harmonic numbers give a line, so noise can pass.
+//! A line can be drawn through any three peaks, so noise would pass if the fit
+//! stopped there. It does not: the fit also measures how far the partials miss
+//! the line and refuses the frame as a `PoorFit` above `MAX_FIT_RESIDUAL`.
 
 use super::numeric::usize_to_f64;
 use super::types::{InharmonicityEstimate, PartialPeak};
@@ -27,6 +28,31 @@ const INHARMONICITY_NEG_JITTER_TOL: f64 = -1e-4;
 /// Above this `B` the string is not a string any more (the short bass strings of
 /// a piano sit near 1e-2). Rejected as unphysical.
 const INHARMONICITY_MAX_B: f64 = 0.05;
+/// The most a set of partials may miss its fitted line and still be one note.
+///
+/// The miss is the weighted RMS distance of the points from the line, divided
+/// by the line's weighted mean height: `sqrt(SSR / sum(w)) / mean(y)`. It is
+/// dimensionless. A true stiff string scores near zero (median about 0.0005
+/// at the app's frame size); noise scores about a hundred times worse.
+///
+/// 0.008 comes from the TP-11 measurement in `SPEC.md` section 4.2: about
+/// 6,400 synthetic frames (clean strings from 31 to 660 Hz, strings in white,
+/// pink and brown noise, decaying plucks, 3,300 frames of noise alone), then a
+/// 13,000-frame grid at both sample rates. At 0.008 and the app's settings:
+///
+/// - 99.8% of correct readings are kept;
+/// - 3 of the 58 wrong string readings survive (5%);
+/// - 0.64% of noise-only frames still read, down from 54%.
+///
+/// It is not 0.004, which was tried first. A clean 41 Hz note at 44.1 kHz
+/// scored up to 0.0042 and a clean 110 Hz note in a 4096-sample frame scored
+/// 0.0059, so 0.004 refused real notes. 0.008 leaves about twice that margin.
+///
+/// The trade is smooth: 0.004 keeps 99.1% of correct readings and 0.01 lets
+/// 10% of the wrong ones through. If real recordings show good notes being
+/// dropped, raise it; if noise gets through, lower it. Re-measure first, as
+/// described in `SPEC.md` section 4.2.
+pub(super) const MAX_FIT_RESIDUAL: f64 = 0.008;
 /// When the usable partials all share one `h^2`, the line is undefined. The
 /// spread of `x` falls under this and the fit gives up.
 const REGRESSION_DENOM_EPSILON: f64 = 1e-12;
@@ -110,6 +136,8 @@ impl DistinctHarmonics {
 ///   or all of them give the same `h^2`, so no line can be fitted.
 /// - `UnphysicalInharmonicity`: the intercept is not positive (`b` is `NaN`),
 ///   or `B` falls outside `[-1e-4, 0.05]`.
+/// - `PoorFit`: the partials miss the fitted line by more than
+///   `MAX_FIT_RESIDUAL`, so they are probably not one stiff string.
 pub fn estimate_inharmonicity(
     partials: &[PartialPeak],
 ) -> Result<InharmonicityEstimate, TruePitchError> {
@@ -146,9 +174,10 @@ pub fn estimate_inharmonicity(
     let x_mean = wx_sum / weight_sum;
     let y_mean = wy_sum / weight_sum;
 
-    // Pass 2: spread of x and covariance of x and y about those means.
+    // Pass 2: spread of x, covariance of x and y, and spread of y, about those means.
     let mut s_xx = 0.0_f64;
     let mut s_xy = 0.0_f64;
+    let mut s_yy = 0.0_f64;
     for partial in partials {
         let Some(point) = fit_point(partial)? else {
             continue;
@@ -157,6 +186,7 @@ pub fn estimate_inharmonicity(
         let dy = point.y - y_mean;
         s_xx += point.weight * dx * dx;
         s_xy += point.weight * dx * dy;
+        s_yy += point.weight * dy * dy;
     }
     if !s_xx.is_finite() || s_xx <= REGRESSION_DENOM_EPSILON || !s_xy.is_finite() {
         return Err(TruePitchError::InsufficientPartials {
@@ -180,6 +210,15 @@ pub fn estimate_inharmonicity(
     let f0_hz = intercept.sqrt();
     if !f0_hz.is_finite() || f0_hz <= 0.0 {
         return Err(TruePitchError::UnphysicalInharmonicity { b: raw_b });
+    }
+
+    // What the line fails to explain: the spread of y, less the part the slope
+    // accounts for. (It is the sum of squared residuals, kept from going
+    // slightly negative by rounding.)
+    let unexplained = (s_yy - s_xy * s_xy / s_xx).max(0.0);
+    let residual = (unexplained / weight_sum).sqrt() / y_mean;
+    if !residual.is_finite() || residual > MAX_FIT_RESIDUAL {
+        return Err(TruePitchError::PoorFit { residual });
     }
 
     Ok(InharmonicityEstimate {
@@ -286,6 +325,84 @@ mod tests {
             estimate_inharmonicity(&excessive_b_partials),
             Err(TruePitchError::UnphysicalInharmonicity { .. })
         ));
+        Ok(())
+    }
+
+    /// Partials at fixed `h * f0` positions, each moved by `shift_cents[i]`.
+    fn shifted_partials(
+        f0_hz: f64,
+        b: f64,
+        harmonics: &[usize],
+        shift_cents: &[f64],
+    ) -> Result<Vec<PartialPeak>, Box<dyn std::error::Error>> {
+        let mut peaks = Vec::new();
+        for (&h, &cents) in harmonics.iter().zip(shift_cents) {
+            let h_f64 = f64::from(u32::try_from(h)?);
+            let exact_hz = f0_hz * h_f64 * (1.0 + b * h_f64 * h_f64).sqrt();
+            peaks.push(PartialPeak {
+                harmonic_number: h,
+                frequency_hz: exact_hz * (cents / 1200.0).exp2(),
+                amplitude: 1.0 / h_f64,
+            });
+        }
+        Ok(peaks)
+    }
+
+    #[test]
+    fn one_partial_far_off_the_curve_is_a_poor_fit() -> TestResult {
+        // Eight partials of a 110 Hz string, but the fourth sits 50 cents high:
+        // a real spectral peak, and not on this string's curve. (Think of a
+        // neighbouring string's partial landing inside the search window.)
+        let harmonics = [1, 2, 3, 4, 5, 6, 7, 8];
+        let shifts = [0.0, 0.0, 0.0, 50.0, 0.0, 0.0, 0.0, 0.0];
+        let partials = shifted_partials(110.0, 3e-4, &harmonics, &shifts)?;
+
+        let result = estimate_inharmonicity(&partials);
+
+        let Err(TruePitchError::PoorFit { residual }) = result else {
+            return Err(format!("expected PoorFit, got {result:?}").into());
+        };
+        // Measured 0.0115, so this is over the 0.008 limit by a clear margin.
+        assert!(residual > MAX_FIT_RESIDUAL, "residual {residual}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_pattern_that_drives_b_negative_is_unphysical_before_it_is_a_poor_fit() -> TestResult {
+        // Alternating 60 cents up and down tilts the fitted line so far that B
+        // comes out about -0.0015, below the -1e-4 jitter tolerance. That check
+        // runs first, so the frame is refused as unphysical. Pinned because the
+        // order of the two checks decides which error a caller sees.
+        let harmonics = [1, 2, 3, 4, 5, 6, 7, 8];
+        let shifts = [60.0, -60.0, 60.0, -60.0, 60.0, -60.0, 60.0, -60.0];
+        let partials = shifted_partials(110.0, 3e-4, &harmonics, &shifts)?;
+
+        assert!(matches!(
+            estimate_inharmonicity(&partials),
+            Err(TruePitchError::UnphysicalInharmonicity { .. })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_real_string_with_small_measurement_error_is_not_a_poor_fit() -> TestResult {
+        // Every partial is off by up to 3 cents, about what a 16384-point
+        // spectrum gives on a clean note. This must still be accepted.
+        let harmonics = [1, 2, 3, 4, 5, 6, 7, 8];
+        let shifts = [2.0, -3.0, 1.5, -2.0, 3.0, -1.0, 2.5, -2.5];
+        let partials = shifted_partials(110.0, 3e-4, &harmonics, &shifts)?;
+
+        let estimate = estimate_inharmonicity(&partials)?;
+
+        assert!((estimate.f0_hz - 110.0).abs() < 0.5, "{estimate:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn exact_stiff_string_partials_have_no_residual() -> TestResult {
+        let harmonics = [1, 2, 3, 4, 5, 6, 7, 8];
+        let partials = shifted_partials(82.41, 1e-3, &harmonics, &[0.0; 8])?;
+        assert!(estimate_inharmonicity(&partials).is_ok());
         Ok(())
     }
 
