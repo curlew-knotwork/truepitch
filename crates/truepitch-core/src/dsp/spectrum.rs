@@ -201,3 +201,107 @@ fn parabolic_delta(spectrum: &[f64], peak_idx: usize) -> f64 {
 
     delta.clamp(-0.5, 0.5)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// 129 bins (a 256-point frame), 10 Hz apart, so Nyquist is 1280 Hz. Every
+    /// bin is a faint 0.01; `bumps` sets chosen bins to chosen magnitudes.
+    const BIN_COUNT: usize = 129;
+    const BIN_HZ: f64 = 10.0;
+    const NYQUIST_HZ: f64 = 1280.0;
+
+    fn spectrum_with(bumps: &[(usize, f64)]) -> Vec<f64> {
+        let mut magnitudes = vec![0.01_f64; BIN_COUNT];
+        for &(bin, magnitude) in bumps {
+            if let Some(slot) = magnitudes.get_mut(bin) {
+                *slot = magnitude;
+            }
+        }
+        magnitudes
+    }
+
+    #[test]
+    fn a_peak_is_found_and_placed_between_bins() -> TestResult {
+        // Bin 20 is 200 Hz. The right-hand neighbour is louder than the left,
+        // so the true top of the peak lies a little above 200 Hz.
+        let magnitudes = spectrum_with(&[(19, 0.5), (20, 1.0), (21, 0.8)]);
+        let spectrum = Spectrum::new(&magnitudes, BIN_HZ, NYQUIST_HZ)?;
+
+        let peak = spectrum.find_peak_near(205.0)?.ok_or("expected a peak")?;
+
+        // Parabola through (0.5, 1.0, 0.8): offset 0.5 * (0.5 - 0.8) / (0.5 - 2 + 0.8).
+        let expected_hz = (20.0 + 0.5 * (0.5 - 0.8) / (0.5 - 2.0 + 0.8)) * BIN_HZ;
+        assert!((peak.frequency_hz - expected_hz).abs() < 1e-9, "{peak:?}");
+        assert!((peak.amplitude - 1.0).abs() < 1e-12, "{peak:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_flat_or_silent_spectrum_has_no_peaks() -> TestResult {
+        for magnitudes in [vec![0.01_f64; BIN_COUNT], vec![0.0_f64; BIN_COUNT]] {
+            let spectrum = Spectrum::new(&magnitudes, BIN_HZ, NYQUIST_HZ)?;
+            assert!(spectrum.find_peak_near(200.0)?.is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_peak_outside_the_search_window_is_not_found() -> TestResult {
+        // The window at 300 Hz reaches 2 bins (the minimum) each way, so it
+        // covers 280 to 320 Hz and cannot see the peak at 200 Hz.
+        let magnitudes = spectrum_with(&[(20, 1.0)]);
+        let spectrum = Spectrum::new(&magnitudes, BIN_HZ, NYQUIST_HZ)?;
+        assert!(spectrum.find_peak_near(300.0)?.is_none());
+        assert!(spectrum.find_peak_near(200.0)?.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn a_low_note_still_gets_a_window_of_two_bins_each_way() -> TestResult {
+        // At 30 Hz, 3% is 0.9 Hz: under a tenth of a bin. Without the two-bin
+        // minimum the window would hold a single bin, and a peak one bin off the
+        // prediction (a low string a few cents flat, or stiff) would be missed.
+        let magnitudes = spectrum_with(&[(4, 1.0)]);
+        let spectrum = Spectrum::new(&magnitudes, BIN_HZ, NYQUIST_HZ)?;
+
+        let peak = spectrum.find_peak_near(30.0)?.ok_or("expected a peak")?;
+
+        assert!((peak.frequency_hz - 40.0).abs() < 1e-9, "{peak:?}");
+        // Two bins off is still inside; three is outside.
+        assert!(spectrum.find_peak_near(20.0)?.is_some());
+        assert!(spectrum.find_peak_near(10.0)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn the_stronger_of_two_peaks_in_the_window_wins() -> TestResult {
+        let magnitudes = spectrum_with(&[(20, 1.0), (22, 0.6)]);
+        let spectrum = Spectrum::new(&magnitudes, BIN_HZ, NYQUIST_HZ)?;
+
+        let peak = spectrum.find_peak_near(210.0)?.ok_or("expected a peak")?;
+
+        assert!((peak.amplitude - 1.0).abs() < 1e-12, "{peak:?}");
+        assert!((peak.frequency_hz - 200.0).abs() < 1e-9, "{peak:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn the_search_stops_one_bin_short_of_nyquist() -> TestResult {
+        let magnitudes = spectrum_with(&[]);
+        let spectrum = Spectrum::new(&magnitudes, BIN_HZ, NYQUIST_HZ)?;
+
+        // 129 bins are numbered 0 to 128. Bin 127 is the last with a neighbour
+        // above it, and the last one the search may centre on.
+        assert_eq!(spectrum.last_search_bin(), 127);
+        // `covers` demands a full bin of room below Nyquist (1280 - 10 Hz).
+        assert!(spectrum.covers(1269.9));
+        assert!(!spectrum.covers(1270.0));
+        assert!(!spectrum.covers(f64::NAN));
+        assert!(!spectrum.covers(f64::INFINITY));
+        Ok(())
+    }
+}

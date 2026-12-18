@@ -7,9 +7,9 @@ Rules for all tickets:
 
 ---
 
-## Done (TP-01 to TP-09)
+## Done (TP-01 to TP-09, and TP-13)
 
-Shipped as `v0.1.0` (pre-release). The tickets as first written named some items that were later renamed or never built; the lines below use the real names.
+TP-01 to TP-09 shipped as `v0.1.0` (pre-release). TP-13 came after it. The tickets as first written named some items that were later renamed or never built; the lines below use the real names.
 
 | Ticket | What it delivered | Notes |
 |---|---|---|
@@ -22,6 +22,7 @@ Shipped as `v0.1.0` (pre-release). The tickets as first written named some items
 | TP-07 | `truepitch-wasm`: `TruePitchSession` (plain Rust) and `WasmPitchSession` | `process_frame` returns a `FrameOutcome` (`SPEC.md` section 6). |
 | TP-08 | `web/` PWA: manifest, service worker, `AudioWorklet` bridge | Manual offline check still open; see TP-10. |
 | TP-09 | Alias guard for weak fundamentals, `partials_used` and `rms_db` readouts, 16384-sample frames, `v0.1.0` | The guard has no frequency limit, so it also rescues notes above 100 Hz. |
+| TP-13 | `dsp.rs` split by job into `dsp/` (see `docs/architecture.md`): the analyzer, `Spectrum`, the seed and alias guard, the partial collection, the fit, the scale match, the types and the conversions | Behaviour unchanged: output byte-identical on about 13,000 synthetic frames before and after. `extract_partials` went from 145 lines to about 25 and `estimate_f0_seed_hps` from 103 to 41. |
 
 ---
 
@@ -45,17 +46,12 @@ Shipped as `v0.1.0` (pre-release). The tickets as first written named some items
 - **Also:** A synthetic 55 Hz string at 48 kHz with `B` of 0 or 1e-5 fails with `UnphysicalInharmonicity` (fitted `B` about -1.5e-4) and with `B` of 2e-4 reads about 3 cents off. Find out why.
 - **Tests:** An accuracy test for pure tones, with a tolerance derived from bin spacing.
 
-## TP-13: Split `dsp.rs` by job
-- **Why:** `dsp.rs` is about 1,440 lines. `extract_partials` is 145 lines and `estimate_f0_seed_hps` is 101.
-- **Scope:** Move, without changing behaviour: types; spectrum; `f0` seed and alias guard; partial search; the `B` fit; tuner mapping. Keep the public names exported from `lib.rs` unchanged. One module per commit, each under about 250 changed lines.
-- **Tests:** All existing tests pass unchanged; `SPEC.md` section 3.1 lists the new modules.
-
 ## TP-14: One copy of the worklet and polyfills
 - **Why:** `web/` and `web-harness/` each have their own `pitch-worklet.js` and `worklet-polyfills.js`, and they differ.
 - **Scope:** Decide whether the harness needs its own worklet. Share the files, or drop the harness.
 
 ## TP-15: Validate the alias-guard thresholds on real strings
-- **Why:** The guard's constants (0.08 ratio tolerance, 15% amplitude share, and others in `dsp.rs`) were tuned on synthetic signals and one recording (apparently a guitar low E).
+- **Why:** The guard's constants (0.08 ratio tolerance, 15% amplitude share, and others in `dsp/seed.rs`) were tuned on synthetic signals and one recording (apparently a guitar low E).
 - **Scope:** Run guitar and bass recordings with weak fundamentals through it. Adjust the constants only with a failing test that shows why.
 
 ## Phones and tablets

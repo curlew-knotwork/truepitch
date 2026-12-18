@@ -80,7 +80,7 @@ $$\Delta c = 1200 \cdot \log_2\!\left(\frac{f_{\text{meas}}}{f_{\text{target}}}\
 ## 3. Core Types & Public Contracts (`crates/truepitch-core`)
 
 ### 3.1 Layout and Dependencies
-* `truepitch-core` is split by job: `error.rs` (`TruePitchError`), `config.rs` (`AnalyzerConfig`), `scala.rs` (`ScalaScale`, `ScaleMatch`) and `dsp.rs` (the analyzer). `lib.rs` re-exports the public names, so callers import everything from the crate root.
+* `truepitch-core` is split by job: `error.rs` (`TruePitchError`), `config.rs` (`AnalyzerConfig`), `scala.rs` (`ScalaScale`, `ScaleMatch`) and `dsp.rs` with `dsp/` (the analysis pipeline: `analyzer`, `spectrum`, `seed`, `partials`, `fit`, `tuner`, `types` and `numeric`; the module doc in `dsp.rs` lists them as stages). `lib.rs` re-exports the public names, so callers import everything from the crate root.
 * `truepitch-core` keeps `#![forbid(unsafe_code)]` and avoids heavy error-derivation crates, implementing `std::fmt::Display` and `std::error::Error` directly on `TruePitchError`.
 * The only runtime dependency of `truepitch-core` is `rustfft` (default features off), used for the FFT. Its plan and scratch buffers are created in `DspAnalyzer::new`, outside the per-frame path, so frame processing allocates nothing.
 

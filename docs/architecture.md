@@ -20,10 +20,10 @@ The browser delivers audio in small blocks. The worklet keeps a ring buffer and,
 
 1. **Check the frame.** `DspAnalyzer::extract_partials` rejects a wrong length (`FrameLengthMismatch`), non-finite samples (`NonFiniteInput`) and a frame quieter than `noise_floor_db` (`SignalBelowNoiseFloor`).
 2. **Window and FFT.** A periodic Hann window, then a real FFT through `rustfft`. The result is a magnitude spectrum with bin spacing `sample_rate / frame_size`.
-3. **Rough pitch.** `estimate_f0_seed_hps` scores every candidate fundamental in `[min_freq_hz, max_freq_hz]` by the weighted log-magnitude at its multiples, and refines the best bin by parabolic interpolation.
-4. **Alias guard.** `disambiguate_f0_seed` asks whether the seed is really an octave or a fifth above the true pitch. It calls `gather_seed_evidence` on the candidates `seed/2`, `/1.5`, `/3` and `/4`, and switches only when all the conditions in [SPEC.md](../SPEC.md) section 2.5 hold. The thresholds are named constants at the top of `dsp.rs`.
-5. **Find the partials.** For each harmonic `n` up to `max_partials`, `find_harmonic_peak` looks within about 3% of `n × seed` for a spectral peak above a threshold and refines its frequency.
-6. **Fit the stiffness curve.** `estimate_inharmonicity` fits `(f_n / n)² = f0² + f0²·B·n²` by weighted least squares, with weights of amplitude squared. The intercept gives `f0`, and the slope over the intercept gives `B`.
+3. **Rough pitch** (`dsp/seed.rs`). `estimate_f0_seed_hps` scores every candidate fundamental in `[min_freq_hz, max_freq_hz]` by the weighted log-magnitude at its multiples, and refines the best bin by parabolic interpolation.
+4. **Alias guard** (also `seed.rs`). `disambiguate_f0_seed` asks whether the seed is really an octave or a fifth above the true pitch. It calls `gather_seed_evidence` on the candidates `seed/2`, `/1.5`, `/3` and `/4`, and switches only when all the conditions in [SPEC.md](../SPEC.md) section 2.5 hold. The thresholds are named constants at the top of `dsp.rs`.
+5. **Find the partials** (`dsp/partials.rs`). For each harmonic `n` up to `max_partials`, `Spectrum::find_peak_near` (in `dsp/spectrum.rs`) looks within about 3% of `n × seed` for a spectral peak above a threshold and refines its frequency.
+6. **Fit the stiffness curve** (`dsp/fit.rs`). `estimate_inharmonicity` fits `(f_n / n)² = f0² + f0²·B·n²` by weighted least squares, with weights of amplitude squared. The intercept gives `f0`, and the slope over the intercept gives `B`.
 7. **Match to the scale.** `evaluate_tuner` calls `ScalaScale::evaluate`, which folds the pitch into one period, picks the nearest degree and reports the offset in cents.
 
 `DspAnalyzer::analyze_and_tune` runs steps 1 to 7 in one call, and `analyze_frame` runs 1 to 6. At the wasm boundary, `WasmPitchSession::process_frame` wraps that and returns a `FrameOutcome`: `Reading`, `Quiet` or `Unstable`. See [SPEC.md](../SPEC.md) sections 5 and 6 for exact rules.
@@ -35,7 +35,7 @@ The browser delivers audio in small blocks. The worklet keeps a ring buffer and,
 | `crates/truepitch-core/src/error.rs` | `TruePitchError`. Every variant is documented. None owns heap data. |
 | `.../config.rs` | `AnalyzerConfig` and `validate`, the single gate for settings. |
 | `.../scala.rs` | `.scl` parsing and `ScalaScale::evaluate`. |
-| `.../dsp.rs` | The analyzer, the fit and `evaluate_tuner`. About 1,440 lines, of which about 545 are tests. It does too many jobs; splitting it is TP-13. |
+| `.../dsp.rs` and `.../dsp/` | The analysis pipeline, one file per job. `dsp.rs` is a short map: the stages as a table, then the module list. `dsp/analyzer.rs` owns the FFT plan and buffers and runs the stages. `dsp/spectrum.rs` is the read-only view of one frame's magnitudes with the peak finding. `dsp/seed.rs` is the rough pitch and the alias guard. `dsp/partials.rs` collects the partials. `dsp/fit.rs` is the stiffness fit. `dsp/tuner.rs` maps an estimate to a scale. `dsp/types.rs` holds the values passed between stages, and `dsp/numeric.rs` the checked conversions. Each file opens with a short note on its job, and its unit tests sit beside it. |
 | `crates/truepitch-core/tests/` | `zero_alloc.rs`, `accuracy.rs`, `alias_guard.rs`, plus `common/` helpers that build synthetic strings. |
 | `crates/truepitch-wasm/src/lib.rs` | `TruePitchSession` (plain Rust, testable on the host), `FrameOutcome`, and `WasmPitchSession` (wasm32 only). |
 | `crates/truepitch-wasm/tests/fixtures.rs` | A test-only WAV reader and a runner that steps a session across a recording. |
@@ -81,7 +81,7 @@ Break one of these and something that worked will fail, usually silently.
 
 **Add a config field.** Add it to `AnalyzerConfig` and its `Default`, validate it in `validate` with a named bound, add a rejection test in `config.rs`, then thread it through `WasmPitchSession::new` and the worklet's `_buildSession`. The wasm constructor is a public API, so `CLAUDE.md` says to ask first.
 
-**Change an alias-guard threshold.** Write a failing test first, a signal where the current value gives the wrong answer. Then change the constant. `alias_guard.rs` and the weak-fundamental tests in `dsp.rs` must still pass, and so must the accuracy table. Say in the commit what signal motivated it.
+**Change an alias-guard threshold.** Write a failing test first, a signal where the current value gives the wrong answer. Then change the constant. `alias_guard.rs` and the weak-fundamental tests in `dsp/analyzer.rs` must still pass, and so must the accuracy table. Say in the commit what signal motivated it.
 
 **Add a built-in scale.** Add an entry to `BUILTIN_SCALES` in `web/scales.js` with an `id`, a `name` and the `.scl` text. Then bump `CACHE_NAME` in `sw.js`.
 
@@ -92,7 +92,6 @@ Break one of these and something that worked will fail, usually silently.
 These are in [BACKLOG.md](../BACKLOG.md). They are listed here so you do not mistake them for design.
 
 - **Poor fits are accepted** (TP-11). About half of white-noise frames gave a confident reading near 44 Hz from three partials. Nothing yet checks how well the line fits.
-- **`dsp.rs` is too big** (TP-13). About 900 lines of code and 545 of tests. `extract_partials` is 145 lines.
 - **Two copies of the worklet** (TP-14). `web/` and `web-harness/` have drifted apart.
 - **Accuracy is measured only on synthetic strings** (TP-12). The original 0.15-cent target was not reached, and the cause is unknown.
 - **Little hand testing of the browser app** (TP-10). One machine and microphone have been tried: Firefox and Chrome on Ubuntu with a USB headset, a guitar and a bass (see `TESTING.md`). There is also no hosted version, phone install or phone test (TP-16 to TP-18).
