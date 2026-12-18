@@ -7,44 +7,23 @@ use crate::{AnalyzerConfig, ScalaScale, TruePitchError};
 
 mod fit;
 mod numeric;
+mod partials;
+mod seed;
 mod spectrum;
 mod tuner;
 mod types;
 
 pub use fit::estimate_inharmonicity;
 use fit::INHARMONICITY_MIN_PARTIALS;
-use numeric::{rounded_nonneg_to_usize, usize_to_f64};
+use numeric::usize_to_f64;
 use spectrum::Spectrum;
 pub use tuner::evaluate_tuner;
 pub use types::{FrameAnalysis, InharmonicityEstimate, PartialPeak, TunerReading};
 
-const HPS_MAX_HARMONICS: usize = 6;
-/// Added to every magnitude before `ln`, so an empty bin scores a large
-/// negative number instead of `-inf`.
-const HPS_MAG_FLOOR: f64 = 1e-6;
+/// Fewest partials a frame must yield, and fewest peaks a candidate must find
+/// to be believed. Three is the smallest count that can show whether the
+/// overtones follow a stiff string's curve.
 const MIN_VALID_PARTIALS: usize = 3;
-
-// Alias guard (see `DspAnalyzer::disambiguate_f0_seed`).
-
-/// Subharmonic divisors tried for a suspect seed, in order: octave, fifth,
-/// twelfth, double octave.
-const ALIAS_DIVISORS: [f64; 4] = [2.0, 1.5, 3.0, 4.0];
-/// Replacements allowed per frame. Two cover a double-octave alias (`4x` is
-/// `2x` of `2x`).
-const ALIAS_MAX_STEPS: usize = 2;
-/// A peak counts as "off-multiple" when it is further than this fraction of
-/// the current seed from every integer multiple of that seed. Such a peak
-/// proves the current seed cannot be the whole story.
-const ALIAS_OFF_MULTIPLE_TOLERANCE: f64 = 0.08;
-/// The candidate needs at least this many off-multiple peaks.
-const ALIAS_MIN_OFF_MULTIPLE_PEAKS: usize = 2;
-/// The candidate may find at most this many fewer peaks than the current seed.
-const ALIAS_MAX_PEAK_DEFICIT: usize = 1;
-/// The candidate's off-multiple peaks must carry at least this share of the
-/// current seed's total peak amplitude.
-const ALIAS_MIN_AMPLITUDE_SHARE: f64 = 0.15;
-/// The refined `f0` comes from the strongest peak among harmonics 1 to this.
-const ALIAS_REFINE_MAX_HARMONIC: usize = 3;
 
 /// Zero-allocation (per-frame) DSP analyzer for partial extraction.
 pub struct DspAnalyzer {
@@ -56,20 +35,6 @@ pub struct DspAnalyzer {
     fft_buffer: Box<[Complex<f64>]>,
     fft_scratch: Box<[Complex<f64>]>,
     magnitude_spectrum: Box<[f64]>,
-}
-
-/// What the peaks found at the multiples of one candidate seed say about it.
-struct SeedEvidence {
-    /// Peaks found at the candidate's multiples.
-    peaks: usize,
-    /// Peaks that lie away from every multiple of the seed being replaced.
-    off_multiple_peaks: usize,
-    /// Summed amplitude of all peaks found.
-    total_amplitude: f64,
-    /// Summed amplitude of the off-multiple peaks.
-    off_multiple_amplitude: f64,
-    /// `f0` implied by the strongest of the first few peaks, if any was found.
-    refined_f0_hz: Option<f64>,
 }
 
 impl DspAnalyzer {
@@ -225,40 +190,14 @@ impl DspAnalyzer {
             0.5 * self.config.sample_rate_hz,
         )?;
 
-        // Rough pitch first, then check it is not an octave or fifth too high.
-        let raw_seed_hz = self.estimate_f0_seed_hps(&spectrum)?;
-        let f0_seed_hz = self.disambiguate_f0_seed(&spectrum, raw_seed_hz)?;
-
-        // Then look for a peak near each multiple of that pitch.
-        let mut partial_count = 0_usize;
-        for h in 1..=self.config.max_partials {
-            if partial_count >= partials_out.len() {
-                break;
-            }
-            let h_f64 = usize_to_f64(h)?;
-            let f_pred = h_f64 * f0_seed_hz;
-            if !spectrum.covers(f_pred) {
-                break;
-            }
-
-            if let Some(peak) = spectrum.find_peak_near(f_pred)? {
-                if let Some(out_slot) = partials_out.get_mut(partial_count) {
-                    *out_slot = PartialPeak {
-                        harmonic_number: h,
-                        frequency_hz: peak.frequency_hz,
-                        amplitude: peak.amplitude,
-                    };
-                    partial_count = partial_count.saturating_add(1);
-                }
-            }
-        }
-
-        if partial_count < MIN_VALID_PARTIALS {
-            return Err(TruePitchError::InsufficientPartials {
-                found: partial_count,
-                required: MIN_VALID_PARTIALS,
-            });
-        }
+        // Stage 1: where is the fundamental, roughly? Stage 2: find a peak at each multiple.
+        let f0_seed_hz = seed::find_f0_seed(&spectrum, &self.config)?;
+        let partial_count = partials::collect_partials(
+            &spectrum,
+            f0_seed_hz,
+            self.config.max_partials,
+            partials_out,
+        )?;
 
         Ok(FrameAnalysis {
             rms_db,
@@ -295,216 +234,6 @@ impl DspAnalyzer {
         let (analysis, estimate) = self.analyze_frame(samples, partials_out)?;
         let reading = evaluate_tuner(estimate, scale, root_hz)?;
         Ok((analysis, reading))
-    }
-
-    /// Rough pitch by harmonic product spectrum.
-    ///
-    /// Each candidate fundamental in `[min_freq_hz, max_freq_hz]` is scored by
-    /// how strong the spectrum is at its first few multiples, averaged in log
-    /// magnitude with lower multiples counting more. The winning bin is then
-    /// refined between bins. This is a first guess only: a weak fundamental can
-    /// make it an alias, which `disambiguate_f0_seed` corrects.
-    fn estimate_f0_seed_hps(&self, spectrum: &Spectrum) -> Result<f64, TruePitchError> {
-        let max_candidate_bin = spectrum.last_search_bin();
-        if max_candidate_bin < 1 {
-            return Err(TruePitchError::InsufficientPartials {
-                found: 0,
-                required: MIN_VALID_PARTIALS,
-            });
-        }
-
-        let min_bin_raw = (self.config.min_freq_hz / spectrum.bin_hz()).ceil();
-        let max_bin_raw = (self.config.max_freq_hz / spectrum.bin_hz()).floor();
-        if !min_bin_raw.is_finite() || !max_bin_raw.is_finite() {
-            return Err(TruePitchError::InsufficientPartials {
-                found: 0,
-                required: MIN_VALID_PARTIALS,
-            });
-        }
-
-        let min_bin = rounded_nonneg_to_usize(min_bin_raw)?.max(1);
-        let max_bin = rounded_nonneg_to_usize(max_bin_raw)?.min(max_candidate_bin);
-        if min_bin > max_bin {
-            return Err(TruePitchError::InsufficientPartials {
-                found: 0,
-                required: MIN_VALID_PARTIALS,
-            });
-        }
-
-        let h_cap = self.config.max_partials.min(HPS_MAX_HARMONICS);
-        let mut best_bin: Option<usize> = None;
-        let mut best_score = f64::NEG_INFINITY;
-
-        for k in min_bin..=max_bin {
-            let max_harmonics_by_nyquist = max_candidate_bin / k;
-            let harmonics_used = h_cap.min(max_harmonics_by_nyquist);
-            if harmonics_used < 2 {
-                continue;
-            }
-
-            let mut weighted_log_sum = 0.0_f64;
-            let mut weight_sum = 0.0_f64;
-            let mut valid = true;
-            for h in 1..=harmonics_used {
-                let Some(bin_idx) = k.checked_mul(h) else {
-                    valid = false;
-                    break;
-                };
-                let Some(mag) = spectrum.magnitude(bin_idx) else {
-                    valid = false;
-                    break;
-                };
-                let h_f64 = usize_to_f64(h)?;
-                let weight = 1.0 / h_f64;
-                let term = (mag + HPS_MAG_FLOOR).ln();
-                if !term.is_finite() {
-                    valid = false;
-                    break;
-                }
-                weighted_log_sum += weight * term;
-                weight_sum += weight;
-            }
-
-            if !valid || weight_sum <= 0.0 {
-                continue;
-            }
-
-            let score = weighted_log_sum / weight_sum;
-
-            if score > best_score {
-                best_score = score;
-                best_bin = Some(k);
-            }
-        }
-
-        let seed_bin = best_bin.ok_or(TruePitchError::InsufficientPartials {
-            found: 0,
-            required: MIN_VALID_PARTIALS,
-        })?;
-        if !best_score.is_finite() {
-            return Err(TruePitchError::InsufficientPartials {
-                found: 0,
-                required: MIN_VALID_PARTIALS,
-            });
-        }
-
-        let f0_seed_hz = spectrum.refined_hz(seed_bin)?;
-
-        if !f0_seed_hz.is_finite()
-            || f0_seed_hz < self.config.min_freq_hz
-            || f0_seed_hz > self.config.max_freq_hz
-        {
-            return Err(TruePitchError::InsufficientPartials {
-                found: 0,
-                required: MIN_VALID_PARTIALS,
-            });
-        }
-
-        Ok(f0_seed_hz)
-    }
-
-    /// Looks for partial peaks at the multiples of `candidate_hz` and records
-    /// how well they fit. `reference_hz` is the seed the candidate would
-    /// replace; peaks are judged against its multiples.
-    fn gather_seed_evidence(
-        &self,
-        spectrum: &Spectrum,
-        candidate_hz: f64,
-        reference_hz: f64,
-    ) -> Result<SeedEvidence, TruePitchError> {
-        let mut evidence = SeedEvidence {
-            peaks: 0,
-            off_multiple_peaks: 0,
-            total_amplitude: 0.0,
-            off_multiple_amplitude: 0.0,
-            refined_f0_hz: None,
-        };
-        let mut strongest_low_amplitude = 0.0_f64;
-
-        for h in 1..=self.config.max_partials {
-            let h_f64 = usize_to_f64(h)?;
-            let predicted_hz = h_f64 * candidate_hz;
-            if !spectrum.covers(predicted_hz) {
-                break;
-            }
-
-            let Some(peak) = spectrum.find_peak_near(predicted_hz)? else {
-                continue;
-            };
-
-            evidence.peaks = evidence.peaks.saturating_add(1);
-            evidence.total_amplitude += peak.amplitude;
-
-            if h <= ALIAS_REFINE_MAX_HARMONIC && peak.amplitude > strongest_low_amplitude {
-                strongest_low_amplitude = peak.amplitude;
-                evidence.refined_f0_hz = Some(peak.frequency_hz / h_f64);
-            }
-
-            let multiples_of_reference = peak.frequency_hz / reference_hz;
-            let distance = (multiples_of_reference - multiples_of_reference.round()).abs();
-            if distance > ALIAS_OFF_MULTIPLE_TOLERANCE {
-                evidence.off_multiple_peaks = evidence.off_multiple_peaks.saturating_add(1);
-                evidence.off_multiple_amplitude += peak.amplitude;
-            }
-        }
-
-        Ok(evidence)
-    }
-
-    /// Corrects a seed that landed on an alias of the true fundamental.
-    ///
-    /// A weak fundamental (a small guitar body or microphone barely carries
-    /// the lowest notes) lets the upper partials win the HPS vote, so the seed
-    /// comes out an octave (`2x`, `4x`) or a fifth (`1.5x`, `3x`) too high.
-    /// There is no frequency limit: any note with a weak fundamental is fixed.
-    ///
-    /// Each pass tries the divisors in order and takes the first candidate
-    /// that explains the spectrum at least as well as the current seed, and
-    /// does so with partials the current seed cannot account for. Two passes
-    /// cover the worst case (`4x` is `2x` of `2x`).
-    fn disambiguate_f0_seed(
-        &self,
-        spectrum: &Spectrum,
-        initial_seed_hz: f64,
-    ) -> Result<f64, TruePitchError> {
-        let mut seed_hz = initial_seed_hz;
-        let mut current = self.gather_seed_evidence(spectrum, seed_hz, seed_hz)?;
-
-        for _ in 0..ALIAS_MAX_STEPS {
-            let mut replaced = false;
-
-            for divisor in ALIAS_DIVISORS {
-                let candidate_hz = seed_hz / divisor;
-                if !candidate_hz.is_finite() || candidate_hz < self.config.min_freq_hz {
-                    continue;
-                }
-
-                let candidate = self.gather_seed_evidence(spectrum, candidate_hz, seed_hz)?;
-
-                let explains_enough = candidate.peaks >= MIN_VALID_PARTIALS
-                    && candidate.peaks.saturating_add(ALIAS_MAX_PEAK_DEFICIT) >= current.peaks;
-                let has_new_evidence = candidate.off_multiple_peaks >= ALIAS_MIN_OFF_MULTIPLE_PEAKS
-                    && candidate.off_multiple_amplitude
-                        >= ALIAS_MIN_AMPLITUDE_SHARE * current.total_amplitude;
-                if !(explains_enough && has_new_evidence) {
-                    continue;
-                }
-
-                seed_hz = candidate
-                    .refined_f0_hz
-                    .filter(|f| *f >= self.config.min_freq_hz)
-                    .unwrap_or(candidate_hz);
-                current = candidate;
-                replaced = true;
-                break;
-            }
-
-            if !replaced {
-                break;
-            }
-        }
-
-        Ok(seed_hz)
     }
 }
 
