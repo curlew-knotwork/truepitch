@@ -30,7 +30,9 @@ Shipped as `v0.1.0` (pre-release). The tickets as first written named some items
 ## TP-10: Manual browser test of the PWA
 - **Why:** The only automated check of `web/` runs the compiled wasm in Node (`make test-web`). Nothing exercises the microphone, the `AudioWorklet`, the service worker or the cache.
 - **Scope:** Walk through `README.md` on a desktop browser: start the tuner, tune a real string, load a custom `.scl`, change the root, go offline and reload, bump the cache name and confirm old caches are removed. Start on Linux with Chrome and Firefox, using a USB headset (Jabra EVOLVE 20 MS) and a USB webcam mic (NexiGo N930E), and compare them on the same strings from the same distance. There is no input-device picker yet (see TP-19), so choose the mic in the browser or the OS. Phones and tablets are TP-18.
-- **Done when:** The results (browser, sample rate, what worked) are written into the "Known limitations" section of `README.md`.
+- **Done so far:** Firefox 161 on Ubuntu 26.04, Jabra EVOLVE 20 MS, steel-string acoustic guitar and unplugged electric bass, string by string against clip-on tuners (2026-12-18, build `9b49a48`). It worked; the bass low E was finicky. Recorded in the field-test log in `TESTING.md`.
+- **Still open (not recorded as done):** Chrome, the webcam mic, offline reload, a custom `.scl` file, changing the root, and the cache bump check.
+- **Done when:** Each setup is one row in the field-test log in `TESTING.md`, and `README.md` summarises it under "Known limitations".
 
 ## TP-11: Reject poor fits
 - **Why:** A fit through almost any three peaks looks valid. 19 of 40 frames of white noise gave a `Reading` (about 44 Hz, 3 partials), so a noisy room can show a confident wrong note.

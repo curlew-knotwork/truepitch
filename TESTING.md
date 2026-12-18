@@ -46,8 +46,27 @@ Conversion needs `ffmpeg` (or `sox`, `mpg123`, `cvlc` for MP3). `*.wav` and `*.m
 
 Sources of single-note string and piano recordings: VSCO-2-CE, FreePats, SFZ Instruments, Freesound, Musical Artifacts. Check each recording's licence before you use or share it.
 
+## Field tests (by hand)
+
+The automated tests cannot hear a real string. This log records what a person did with a real microphone, instrument and browser. Keep it light: one row per setup.
+
+| Date | Build | OS and browser | Microphone | Instrument and strings | How | Result |
+|---|---|---|---|---|---|---|
+| 2026-12-18 | `9b49a48`, `make serve-web`, local page | Ubuntu 26.04, Firefox 161 | Jabra EVOLVE 20 MS (USB headset) | Steel-string acoustic guitar: E A D G B E. Electric bass, unplugged: E A D G. | Each string was checked with a clip-on tuner. Then each string was played into the app one at a time and compared with the clip-on tuner. | Worked on every string. The bass low E (about 41 Hz) was finicky but worked. |
+
+Not recorded for that row: the Sample Rate and Input Level readouts, room noise, readings in cents, a second browser, the webcam mic, offline start-up, a custom `.scl` file.
+
+**To add a row**
+- **Build:** the commit (`git describe --tags --always`) and how you ran it.
+- **Microphone:** the name, and how it connects.
+- **Instrument and strings:** which ones you played.
+- **How:** what you compared against. A clip-on tuner or another tuner app is an independent check. The app agreeing with itself is not.
+- **Result:** per string, say worked, finicky or failed. For anything not "worked", write what you saw: the badge it stuck on, a note read an octave off, a reading that jumped around. Add the Sample Rate and Input Level readouts if you can.
+- **Say "not recorded"** for anything you did not check. A row says what was done and claims no more.
+- **If something failed,** add a ticket to `BACKLOG.md` and link it from the row.
+
 ## Not tested automatically
 
-The microphone, the `AudioWorklet`, the service worker and offline caching have no automated test. See `BACKLOG.md` TP-10.
+The microphone, the `AudioWorklet`, the service worker and offline caching have no automated test. The field-test log above covers the microphone and `AudioWorklet` on one setup. See `BACKLOG.md` TP-10 for what is still open.
 
 Keep audio decoding in test code (`tests/`), not in `truepitch-core` or `truepitch-wasm`.

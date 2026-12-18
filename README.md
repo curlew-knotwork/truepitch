@@ -2,7 +2,7 @@
 
 A string-instrument tuner that corrects for string stiffness and can tune to any [Scala (`.scl`)](https://www.huygens-fokker.org/scala/scl_format.html) scale, not only twelve-tone equal temperament. It runs in your browser, works offline, and your audio never leaves your device.
 
-> **Status: early pre-release (`v0.1.0`).** The signal processing is tested on synthetic strings and one recording (apparently a guitar low E, strongest peak near 82 Hz). The browser app has not yet been fully tested by hand on a real instrument. Read [Known limitations](#known-limitations) before relying on it.
+> **Status: early pre-release (`v0.1.0`).** The signal processing is tested on synthetic strings and one recording (apparently a guitar low E, strongest peak near 82 Hz). The browser app has been tried by hand on one setup (Firefox on Ubuntu, a USB headset mic, an acoustic guitar and an electric bass), recorded in [`TESTING.md`](TESTING.md). Nothing else has been tried. Read [Known limitations](#known-limitations) before relying on it.
 
 ## Why another tuner?
 
@@ -74,8 +74,8 @@ After the first load, a service worker keeps the app's files so it can start wit
 ## Known limitations
 
 **Not yet verified**
-- The microphone, the `AudioWorklet`, the service worker and offline start-up have not been fully tested by hand. The only automated browser-side check runs the compiled WebAssembly in Node.
-- The accuracy figures below come from synthetic signals. Real strings, real rooms and real microphones are not measured, apart from one recording, apparently a guitar low E.
+- By hand, only one setup has been tried: Firefox on Ubuntu, a USB headset mic, a steel-string acoustic guitar (E A D G B E) and an unplugged electric bass (E A D G), each string cross-checked against a clip-on tuner. It worked. Other browsers, other microphones, phones and tablets, offline start-up and the service worker have not been tested. The only automated browser-side check runs the compiled WebAssembly in Node.
+- The accuracy figures below come from synthetic signals. The hand test compared the app with clip-on tuners but recorded no figures in cents, and room noise was not recorded. Apart from that, real rooms and real microphones are not measured, and there is one recording, apparently a guitar low E.
 
 **Accuracy**
 - On clean synthetic strings from 82 to 440 Hz, the worst error was about 1.2 cents at 44.1 kHz and 1.75 cents at 48 kHz, with the app's frame size. Smaller frames are worse. The initial design target of 0.15 cents (wild guess / stab in the dark) was not reached -- the reason is not studied or known yet. It feels better just to state what it has been able to achieve so far, and then iterate in future if needed. [`SPEC.md`](SPEC.md) section 4.1 has the table.
@@ -84,6 +84,7 @@ After the first load, a service worker keeps the app's files so it can start wit
 **What it cannot do**
 - **One note at a time.** Chords and several strings ringing together will confuse it.
 - **A pure tone shows "Searching".** The fit needs at least 3 overtones, so a sine wave, a tuning fork or a very mellow tone will not give a reading.
+- **A quiet low string is harder.** In the hand test, the low E of an unplugged electric bass (about 41 Hz) worked but was finicky. The cause has not been investigated.
 - **Slow to respond.** Each reading uses about 0.34 seconds of sound. A pluck that dies away quickly may never produce one.
 - **Limited range.** Fundamentals below 28 Hz or above 1500 Hz are not found, which leaves out the top of a piano and a bass tuned lower than low B. A note just under the limit is not rejected: it is read an octave high, with no warning.
 - **It can be fooled by noise.** The fit looks for a stiffness curve through whatever peaks it finds, and nothing yet checks how good the fit is. In one test, about half of the frames of pure white noise produced a confident reading of about 44 Hz. In a noisy room, trust the **Partials** count and the **Quiet** badge, and raise the noise floor. This is tracked as TP-11 in [`BACKLOG.md`](BACKLOG.md).

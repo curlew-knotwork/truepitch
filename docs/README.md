@@ -18,7 +18,7 @@ These pages describe the repository as of commit `2d59d6c` (`v0.1.0` plus 18 com
 | [CLAUDE.md](../CLAUDE.md) | Execution rules for an agent: read first, work one ticket, ask before public APIs or dependencies, about 250 changed lines per ticket. |
 | [SPEC.md](../SPEC.md) | What the code does, including measured accuracy. |
 | [BACKLOG.md](../BACKLOG.md) | What is done and what is open (TP-10 to TP-19). |
-| [TESTING.md](../TESTING.md) | Where each test lives and how to use a real recording. |
+| [TESTING.md](../TESTING.md) | Where each test lives, how to use a real recording, and the log of hand tests with real instruments. |
 
 The three checks every code change must pass:
 
