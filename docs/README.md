@@ -7,6 +7,7 @@ These pages describe the repository at version 0.2.0, which is the code after th
 | Page | Read it when |
 |---|---|
 | [architecture.md](architecture.md) | You are about to change code. It has the map, the path one audio frame takes, the decisions and why they were made, and the invariants to keep. |
+| [deploying.md](deploying.md) | You want to publish the app to GitHub Pages, or understand the workflow and the per-build cache name. |
 | [working-with-llms.md](working-with-llms.md) | You want to know how LLM-assisted work was done here, what went wrong, which checks caught it, and what to do before you send a change. |
 | [reviewers/](reviewers/README.md) | You want the two review prompts used as checklists, and how to try them in Claude Code or any other assistant. |
 

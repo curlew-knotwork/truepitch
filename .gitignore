@@ -34,3 +34,6 @@ web/pkg/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Output of scripts/build-pages.sh (what GitHub Pages serves)
+_site/

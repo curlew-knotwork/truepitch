@@ -1,0 +1,81 @@
+# Publishes the web app to GitHub Pages.
+#
+# Runs the tests first, so a broken build is never published. It runs on a push
+# to main that touches the app or the code behind it (not on docs-only pushes),
+# and by hand from the Actions tab.
+#
+# The site goes to https://<owner>.github.io/<repo>/. The app only uses
+# relative URLs, so the /<repo>/ prefix needs no special handling.
+name: Deploy web app to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "Makefile"
+      - "scripts/build-pages.sh"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Let a running deploy finish; the next one waits its turn.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Add the WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
+
+      # The command-line tool must match the wasm-bindgen library in
+      # Cargo.lock exactly, or the generated glue refuses to load. Read the
+      # version from the lock file so the two cannot drift apart.
+      - name: Install the wasm-bindgen command-line tool
+        run: |
+          version=$(grep -A1 'name = "wasm-bindgen"$' Cargo.lock | tail -1 | cut -d'"' -f2)
+          name="wasm-bindgen-${version}-x86_64-unknown-linux-musl"
+          curl -sSfL "https://github.com/rustwasm/wasm-bindgen/releases/download/${version}/${name}.tar.gz" | tar xz
+          mkdir -p "$HOME/.local/bin"
+          mv "${name}/wasm-bindgen" "$HOME/.local/bin/"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/wasm-bindgen" --version
+
+      - name: Test the Rust code
+        run: cargo test --workspace
+
+      - name: Test the compiled WebAssembly from Node
+        run: make test-web
+
+      - name: Build the site
+        run: scripts/build-pages.sh "${GITHUB_SHA::7}"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

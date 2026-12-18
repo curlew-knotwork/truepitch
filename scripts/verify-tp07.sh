@@ -43,4 +43,9 @@ if command -v node >/dev/null 2>&1; then
   fi
 fi
 
+if [ -f "scripts/build-pages.sh" ]; then
+  echo "==> 7. Pages build script syntax check"
+  bash -n scripts/build-pages.sh
+fi
+
 echo "==> All checks passed."

@@ -16,7 +16,7 @@ Tools exist that measure inharmonicity (mostly for pianos) and tools that design
 
 ## Try it
 
-There is no hosted version and no prebuilt download yet, so you build it yourself. You need a Unix shell (developed on Linux), `make`, `python3`, and:
+There is no hosted copy of the app running yet, and no prebuilt download, so you build it yourself. (A GitHub Pages workflow is in the repository; see [`docs/deploying.md`](docs/deploying.md). It does nothing until the repository owner turns Pages on.) You need a Unix shell (developed on Linux), `make`, `python3`, and:
 
 1. **Rust**, from [rustup.rs](https://rustup.rs). It is developed on Rust 1.100; no older version has been tried. Add the WebAssembly target:
    ```bash
@@ -104,7 +104,7 @@ After the first load, a service worker keeps the app's files so it can start wit
 - Ratios must ascend, and the last one is the scale's period.
 
 **Distribution**
-- No hosted version, no installer and no crates.io release. Build from source.
+- No hosted copy is live yet (the Pages workflow exists but has not been enabled or run), no installer and no crates.io release. Build from source.
 
 ## How it works
 
@@ -172,7 +172,7 @@ Fed a synthetic 110 Hz string with `B = 0.0004`, this prints `110.06 Hz, degree 
 | `web/` | The offline PWA and its `AudioWorklet`. |
 | `web-harness/` | A page that plays a WAV file through the same worklet, for testing without a microphone. |
 | `scripts/` | Helpers for the Makefile: local server, WAV conversion, verification. |
-| [`docs/`](docs/README.md) | For developers and coding agents: the architecture and its decisions, how LLM-assisted work was done and checked here, and the reviewer prompts. |
+| [`docs/`](docs/README.md) | For developers and coding agents: the architecture and its decisions, how to deploy it, how LLM-assisted work was done and checked here, and the reviewer prompts. |
 | [`BACKGROUND.md`](BACKGROUND.md) | Terms, concepts and references for newcomers to tuning and string acoustics. |
 | [`SPEC.md`](SPEC.md) | How the code behaves, including measured accuracy. |
 | [`BACKLOG.md`](BACKLOG.md) | What is done and what is next. |
