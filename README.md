@@ -1,6 +1,6 @@
 # TruePitch
 
-A musical instrument tuner that can tune to any [Scala (`.scl`)](https://www.huygens-fokker.org/scala/scl_format.html) scale, not only twelve-tone equal temperament. It is built for plucked and struck strings, so it also corrects for string stiffness. It runs in your browser, works offline, and your audio never leaves your device.
+A musical stringed-instrument tuner that can tune to any [Scala (`.scl`)](https://www.huygens-fokker.org/scala/scl_format.html) scale, not only twelve-tone equal temperament. It is built for plucked and struck strings, so it also corrects for string stiffness. It runs inside your browser; it works offline; the audio is processed inside of your device (it isn't sent anywhere).
 
 > **Status: early pre-release, version 0.2.0 (not yet tagged or released; the latest release is `v0.1.0`).** The signal processing is tested on synthetic strings and one recording (apparently a guitar low E, strongest peak near 82 Hz). The browser app has been tried by hand on one Ubuntu machine (a USB headset mic, an acoustic guitar and an electric bass) in Firefox and Chrome, and on one Android phone (Chrome, a ukulele), recorded in [`TESTING.md`](TESTING.md). Nothing else has been tried. Read [Known limitations](#known-limitations) before relying on it.
 
