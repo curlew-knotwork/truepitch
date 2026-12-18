@@ -2,7 +2,7 @@
 
 A string-instrument tuner that corrects for string stiffness and can tune to any [Scala (`.scl`)](https://www.huygens-fokker.org/scala/scl_format.html) scale, not only twelve-tone equal temperament. It runs in your browser, works offline, and your audio never leaves your device.
 
-> **Status: early pre-release (`v0.1.0`).** The signal processing is tested on synthetic strings and one recording (apparently a guitar low E, strongest peak near 82 Hz). The browser app has been tried by hand on one machine and microphone (Ubuntu, a USB headset mic, an acoustic guitar and an electric bass), in Firefox and in Chrome, recorded in [`TESTING.md`](TESTING.md). Nothing else has been tried. Read [Known limitations](#known-limitations) before relying on it.
+> **Status: early pre-release, version 0.2.0 (not yet tagged or released; the latest release is `v0.1.0`).** The signal processing is tested on synthetic strings and one recording (apparently a guitar low E, strongest peak near 82 Hz). The browser app has been tried by hand on one machine and microphone (Ubuntu, a USB headset mic, an acoustic guitar and an electric bass), in Firefox and in Chrome, recorded in [`TESTING.md`](TESTING.md). Nothing else has been tried. Read [Known limitations](#known-limitations) before relying on it.
 
 ## Why another tuner?
 

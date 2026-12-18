@@ -4,7 +4,7 @@ An account of how LLM-assisted work was done here, written for developers decidi
 
 ## What this is, and what it is not
 
-- **What:** most of the 18 commits after `v0.1.0` (a review, refactor, test and documentation pass) were done by an LLM coding agent working with the maintainer in an editor, with a person approving each direction and deciding every open question. One of them, `8350932` (a README accuracy edit), was made outside that session. The repository was set up for this from the start: `AGENTS.md`, `CLAUDE.md` and a ticketed `BACKLOG.md` exist because an LLM would be reading them.
+- **What:** most of the commits after `v0.1.0` (a review, refactor, test and documentation pass, then the fit-quality check and the lower search limit) were done by an LLM coding agent working with the maintainer in an editor, with a person approving each direction and deciding every open question. One of them, `8350932` (a README accuracy edit), was made outside that session. The repository was set up for this from the start: `AGENTS.md`, `CLAUDE.md` and a ticketed `BACKLOG.md` exist because an LLM would be reading them.
 - **Not recorded:** git history does not mark which commits were assisted. There are no `Co-authored-by` trailers. Do not infer authorship from this page.
 - **Not a result:** this is one project, one agent and one maintainer. It shows habits that caught mistakes here. It does not show that the code is correct, or that the habits work everywhere.
 

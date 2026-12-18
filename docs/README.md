@@ -2,7 +2,7 @@
 
 For people, and LLM coding agents, who are going to change this code. If you only want to use the tuner, read the [README](../README.md). For the vocabulary (cents, partials, inharmonicity), read [BACKGROUND.md](../BACKGROUND.md).
 
-These pages describe the repository as of commit `2d59d6c` (`v0.1.0` plus 18 commits). If a page here disagrees with the code or with [SPEC.md](../SPEC.md), the code and the spec win. Please fix the page.
+These pages describe the repository at version 0.2.0, which is the code after the `v0.1.0` release and has not been tagged yet. If a page here disagrees with the code or with [SPEC.md](../SPEC.md), the code and the spec win. Please fix the page.
 
 | Page | Read it when |
 |---|---|

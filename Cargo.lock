@@ -123,14 +123,14 @@ dependencies = [
 
 [[package]]
 name = "truepitch-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustfft",
 ]
 
 [[package]]
 name = "truepitch-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "truepitch-core",
  "wasm-bindgen",
