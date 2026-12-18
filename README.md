@@ -16,7 +16,7 @@ Tools exist that measure inharmonicity (mostly for pianos) and tools that design
 
 ## Try it
 
-**The quickest way:** open <https://curlew-knotwork.github.io/truepitch/> in a browser and press **Start Tuner**. It is a copy of the app built from `main` by GitHub Actions (see [`docs/deploying.md`](docs/deploying.md)), served over HTTPS, which the microphone needs. It is a pre-release. It has been tried on one Android phone (Chrome, a ukulele) and not yet on a tablet or an iPhone or iPad. On a real machine, the hand tests in [`TESTING.md`](TESTING.md) used the local build below, not this copy.
+**The quickest way:** open <https://tiuin.github.io/truepitch/> in a browser and press **Start Tuner**. It is a copy of the app built from `main` by GitHub Actions (see [`docs/deploying.md`](docs/deploying.md)), served over HTTPS, which the microphone needs. It is a pre-release. It has been tried on one Android phone (Chrome, a ukulele) and not yet on a tablet or an iPhone or iPad. On a real machine, the hand tests in [`TESTING.md`](TESTING.md) used the local build below, not this copy.
 
 **To build it yourself,** there is no prebuilt download. You need a Unix shell (developed on Linux), `make`, `python3`, and:
 
@@ -37,7 +37,7 @@ Tools exist that measure inharmonicity (mostly for pianos) and tools that design
 Then:
 
 ```bash
-git clone https://github.com/curlew-knotwork/truepitch
+git clone https://github.com/tiuin/truepitch
 cd truepitch
 make serve-web
 ```
@@ -126,7 +126,7 @@ The per-frame path allocates no memory. A test that counts allocator calls check
 
 ```toml
 [dependencies]
-truepitch-core = { git = "https://github.com/curlew-knotwork/truepitch" }
+truepitch-core = { git = "https://github.com/tiuin/truepitch" }
 ```
 
 ```rust
