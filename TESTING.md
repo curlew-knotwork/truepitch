@@ -55,8 +55,9 @@ The automated tests cannot hear a real string. This log records what a person di
 | 2026-12-18 | `9b49a48`, `make serve-web`, local page | Ubuntu 26.04, Firefox 161 | Jabra EVOLVE 20 MS (USB headset) | Steel-string acoustic guitar: E A D G B E. Electric bass, unplugged: E A D G. | Each string was checked with a clip-on tuner. Then each string was played into the app one at a time and compared with the clip-on tuner. | Worked on every string. The bass low E (about 41 Hz) was finicky but worked. |
 | 2026-12-18 | `9b49a48` (code unchanged through `233c897`), `make serve-web`, local page | Ubuntu 26.04, Chrome 159 | Jabra EVOLVE 20 MS (USB headset) | As the Firefox row. | As the Firefox row. | Same result as the Firefox row. |
 | 2026-12-18 | `b454db0` (the `dsp/` split; `make serve-web` rebuilds the wasm on every run), local page | Ubuntu 26.04, Firefox 161 and Chrome 159 | Jabra EVOLVE 20 MS (USB headset) | Steel-string acoustic guitar: E A D G B E. Electric bass, unplugged: E A D G. | Re-ran the earlier hand test after the `dsp.rs` refactor. | Still worked in both browsers. Not recorded: whether each string was re-checked against the clip-on tuner, and whether the bass low E was as finicky as before. |
+| 2026-12-18 | `fb6f08b`, the hosted copy at curlew-knotwork.github.io/truepitch (the only build deployed so far) | OnePlus 11 5G, OxygenOS 16.0.5 (Android), Chrome (version not recorded) | Not recorded (not stated whether it was the phone's own microphone) | GCEA ukulele. String material and exact tuning not recorded. | Opened the hosted page in the phone's browser and tuned the ukulele. What it was compared against is not recorded. | Reported as "worked fine". Not recorded: per-string results, the Sample Rate and Input Level readouts, the status shown, room noise, installing it, offline, the layout or screen behaviour. |
 
-Not recorded for these rows: the Sample Rate and Input Level readouts, room noise, readings in cents, the webcam mic, a custom `.scl` file, and offline start-up with the server stopped.
+Not recorded for the Ubuntu rows: the Sample Rate and Input Level readouts, room noise, readings in cents, the webcam mic, a custom `.scl` file, and offline start-up with the server stopped.
 
 **Other hand checks**
 - 2026-12-18, Firefox 161 and Chrome 159: closed the browser, reopened it and reloaded the app, with `make serve-web` still running. It loaded and worked. This is **not** an offline test. On `localhost` the service worker asks the network first (`web/sw.js`), so a running server is always used.
@@ -73,6 +74,6 @@ Not recorded for these rows: the Sample Rate and Input Level readouts, room nois
 
 ## Not tested automatically
 
-The microphone, the `AudioWorklet`, the service worker and offline caching have no automated test. The field-test log above covers the microphone and `AudioWorklet` on one machine and microphone, in two browsers. It does not cover the service worker with the server stopped. See `BACKLOG.md` TP-10 for what is still open.
+The microphone, the `AudioWorklet`, the service worker and offline caching have no automated test. The field-test log above covers the microphone and `AudioWorklet` on one Ubuntu machine in two browsers, and on one Android phone in Chrome. No row covers Safari or iOS, or the service worker with the server stopped on a real device. See `BACKLOG.md` TP-10 for what is still open.
 
 Keep audio decoding in test code (`tests/`), not in `truepitch-core` or `truepitch-wasm`.

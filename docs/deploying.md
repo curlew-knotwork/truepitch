@@ -57,4 +57,4 @@ This is a headless browser with a fake microphone and a synthetic signal. It is 
 
 - **History.** The first run (the push that added the workflow) passed every build step but failed at `actions/deploy-pages` with a 404, because Pages was not yet enabled. After Pages was enabled the next run deployed.
 - The runner needed nothing beyond what `ubuntu-latest` already has (`rustup`, Node, `make`, `curl`); the install step worked first time.
-- Nothing has been tried on Android or iOS, and the live copy has not been hand-tested with a real instrument on any device. See TP-18 for what to record. Offline was emulated by the browser; switching a real device to airplane mode is still worth doing.
+- The live copy has had one hand test: Chrome on a OnePlus 11 5G (Android), a GCEA ukulele, reported as working, with few details recorded (`TESTING.md`). Nothing has been tried on iOS, on a tablet, or with a guitar or bass on a phone. See TP-18 for what to record. Offline was emulated by the browser; switching a real device to airplane mode is still worth doing.

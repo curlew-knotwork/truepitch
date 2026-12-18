@@ -16,7 +16,7 @@ Tools exist that measure inharmonicity (mostly for pianos) and tools that design
 
 ## Try it
 
-**The quickest way:** open <https://curlew-knotwork.github.io/truepitch/> in a browser and press **Start Tuner**. It is a copy of the app built from `main` by GitHub Actions (see [`docs/deploying.md`](docs/deploying.md)), served over HTTPS, which the microphone needs. It is a pre-release and has not been tried on a phone or tablet yet. On a real machine, the hand tests in [`TESTING.md`](TESTING.md) used the local build below, not this copy.
+**The quickest way:** open <https://curlew-knotwork.github.io/truepitch/> in a browser and press **Start Tuner**. It is a copy of the app built from `main` by GitHub Actions (see [`docs/deploying.md`](docs/deploying.md)), served over HTTPS, which the microphone needs. It is a pre-release. It has been tried on one Android phone (Chrome, a ukulele) and not yet on a tablet or an iPhone or iPad. On a real machine, the hand tests in [`TESTING.md`](TESTING.md) used the local build below, not this copy.
 
 **To build it yourself,** there is no prebuilt download. You need a Unix shell (developed on Linux), `make`, `python3`, and:
 
@@ -106,7 +106,7 @@ After the first load, a service worker keeps the app's files so it can start wit
 - Ratios must ascend, and the last one is the scale's period.
 
 **Distribution**
-- The hosted copy is a pre-release, built from `main` on every change to the app; it has not been tried on a phone or tablet. There is no installer and no crates.io release. You can also build from source.
+- The hosted copy is a pre-release, built from `main` on every change to the app. It has had one hand test on an Android phone (OnePlus 11 5G, Chrome, a ukulele; reported as working, with few details recorded) and none on a tablet, iPhone or iPad. There is no installer and no crates.io release. You can also build from source.
 
 ## How it works
 
