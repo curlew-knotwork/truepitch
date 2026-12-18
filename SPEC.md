@@ -49,6 +49,7 @@ Estimation rules:
 * Recover $f_0 = \sqrt{a}$ and $B = b / a$.
 * If $B$ is outside $[-10^{-4},\ 0.05]$, return `UnphysicalInharmonicity { b }` with the fitted $B$.
 * If $-10^{-4} \le B < 0$, clamp $B$ to `0.0` (numerical jitter around zero stiffness).
+* **Fit quality.** A line can be drawn through any three peaks, so the fit also measures how far the partials miss it: $r = \sqrt{\mathrm{SSR} / \sum w}\ /\ \bar y$, the weighted RMS distance of the points from the line over the weighted mean of $y$. It is dimensionless. If $r > 0.008$, return `TruePitchError::PoorFit { residual: r }`. This check runs last, so a frame with an unphysical $B$ is reported as `UnphysicalInharmonicity`, not `PoorFit`. Section 4.2 gives the measurements behind 0.008.
 
 ### 2.3 Cents Deviation
 For positive finite measured frequency $f_{\text{meas}}$ and target frequency $f_{\text{target}}$, signed deviation in cents is:
@@ -85,7 +86,7 @@ $$\Delta c = 1200 \cdot \log_2\!\left(\frac{f_{\text{meas}}}{f_{\text{target}}}\
 * The only runtime dependency of `truepitch-core` is `rustfft` (default features off), used for the FFT. Its plan and scratch buffers are created in `DspAnalyzer::new`, outside the per-frame path, so frame processing allocates nothing.
 
 ### 3.2 Public Types
-* **`TruePitchError` (`#[non_exhaustive]`):** Concrete error enum. `InvalidConfig(&'static str)` is a bad `AnalyzerConfig` field; `InvalidArgument(&'static str)` is a bad function argument, such as a non-positive `root_hz`. The per-frame errors are `NonFiniteInput`, `FrameLengthMismatch { expected, actual }`, `SignalBelowNoiseFloor { rms_db, floor_db }`, `InsufficientPartials { found, required }` and `UnphysicalInharmonicity { b }`. `ScalaParseError(&'static str)` is malformed `.scl` text. No variant owns heap data, so building one never allocates.
+* **`TruePitchError` (`#[non_exhaustive]`):** Concrete error enum. `InvalidConfig(&'static str)` is a bad `AnalyzerConfig` field; `InvalidArgument(&'static str)` is a bad function argument, such as a non-positive `root_hz`. The per-frame errors are `NonFiniteInput`, `FrameLengthMismatch { expected, actual }`, `SignalBelowNoiseFloor { rms_db, floor_db }`, `InsufficientPartials { found, required }`, `UnphysicalInharmonicity { b }` and `PoorFit { residual }` (real peaks that do not lie on one string's curve: noise, hum, or two strings at once). `ScalaParseError(&'static str)` is malformed `.scl` text. No variant owns heap data, so building one never allocates.
 * **`AnalyzerConfig`:** `Copy` struct with `pub` fields (`sample_rate_hz`, `frame_size`, `min_freq_hz`, `max_freq_hz`, `max_partials`, `noise_floor_db`), `Default`, and `validate(&self) -> Result<(), TruePitchError>` enforcing hard physical/domain bounds:
   * `sample_rate_hz`: finite in `[8000.0, 192000.0]`
   * `frame_size`: power of two in `[256, 16384]`
@@ -129,7 +130,37 @@ A synthetic 5-string bass low B (30.87 Hz) is read within 1.6 cents at 44.1 and 
 
 A 55 Hz string at 48 kHz with `B` of 0 or 1e-5 returns `UnphysicalInharmonicity` (fitted `B` about -1.5e-4, just past the -1e-4 tolerance), and with `B` of 2e-4 reads about 3 cents off. This is independent of `min_freq_hz` and is open as part of TP-12.
 
-Not measured: pure tones, real instrument recordings, and heavy noise. The 0.15-cent figure in the TP-05 ticket (`BACKLOG.md`) was not met and has no test, and the stiff-string results above are looser than that.
+Not measured: pure tones and real instrument recordings (apart from the one low-E file). Noise is measured in section 4.2. The 0.15-cent figure in the TP-05 ticket (`BACKLOG.md`) was not met and has no test, and the stiff-string results above are looser than that.
+
+### 4.2 Fit-quality check (`PoorFit`)
+
+Why it exists: before it, about half of all noise-only frames gave a confident reading, because the stiffness fit draws a line through any three peaks. The check is the residual $r$ of section 2.2, refused above `MAX_FIT_RESIDUAL = 0.008` (`crates/truepitch-core/src/dsp/fit.rs`).
+
+**How the limit was chosen.** About 6,400 synthetic frames at 48 kHz, 16384 samples, 8 partials, 28 to 1500 Hz: clean strings (11 notes from 30.9 to 659 Hz, three stiffnesses, strong and rolled-off fundamentals), the same strings in white, pink and brown noise from 40 dB down to 0 dB signal-to-noise, decaying plucks with and without room noise, and 3,300 frames of noise alone. The measure was computed outside the crate, from the partials it returns. A "correct" reading is within 20 cents of the true pitch.
+
+| Limit | Noise-only frames that still read | Correct readings kept | Wrong string readings kept |
+|---|---|---|---|
+| none (before) | 54% | 100% | 100% |
+| 0.002 | 0.06% | 93.4% | 0% |
+| 0.004 | 0.33% | 99.1% | 0% |
+| 0.006 | 0.48% | 99.4% | 3.4% |
+| **0.008** | **0.64%** | **99.8%** | **5.2%** |
+| 0.010 | 0.91% | 99.9% | 10.3% |
+
+On the one real recording (`test.wav`, a low guitar E at 24 kHz) 99.4% of the on-pitch readings are kept at 0.004, and 99.8% at 0.008.
+
+**Why 0.008 and not 0.004.** 0.004 was the first choice. A second, larger run (both sample rates, three frame sizes, 12,960 frames; the output before and after was compared line by line) showed it refusing clean notes: a 41.2 Hz string at 44.1 kHz scored up to 0.0042, and a clean 110 Hz string in a 4096-sample frame scored 0.0059. 0.008 leaves about twice that margin. At the app's settings and realistic stiffness (B up to 0.001), none of 1,074 correct readings is refused at 0.008.
+
+**What it does not fix.**
+- 0.64% of noise-only frames still read, and 5% of wrong string readings survive.
+- At $B = 0.01$ (short piano bass strings, outside the stated guitar and bass range) the check refuses most readings. The old code was already wrong on 186 of 234 of those by more than 20 cents, and most of the rest were only just within 20 cents. This is open as part of TP-12.
+- The noise is synthetic (white, pink, brown). Real rooms, with speech, hum and clatter, are not measured, and the single real recording is the only real data.
+- Two strings at once are refused only some of the time. A chord is not a supported case.
+- **Two synthetic signal sets disagreed, and the cause is not known.** A noiseless 41.2 Hz note scored at most 0.0016 in the first set and up to 0.0042 in the second, which built its signals differently (starting phase and amplitude pattern are the likely differences). Nothing here depends on which is right, but it is why the limit has a margin and not a tight fit.
+
+**To re-measure** (after changing the analysis, or if real recordings disagree): generate clean strings, strings plus noise, and noise alone; run each frame through `analyze_frame` with the check disabled (set the limit to infinity); compute $r$ from the returned partials and estimate; and count, per limit, the noise frames that read, the correct readings kept and the wrong readings kept. Change the constant only if the table above changes.
+
+`crates/truepitch-core/tests/poor_fit.rs` pins the behaviour from outside: 400 fixed-seed noise frames must read less than 3% of the time, refused frames must report `PoorFit`, and a clean string with light noise must still be read.
 
 ---
 
@@ -171,7 +202,7 @@ All of these allocate nothing and take caller-owned slices.
 * **`process_frame(samples: Float64Array, root_hz) -> FrameOutcome`** returns one of:
   * `Reading`: a pitch was found. The getters `f0_hz`, `inharmonicity_b`, `target_hz`, `cents_offset`, `degree`, `partials_used` and `rms_db` hold it.
   * `Quiet`: the frame is below the noise floor (`SignalBelowNoiseFloor`). `rms_db` is updated and `partials_used` is `0`.
-  * `Unstable`: there is sound but no usable pitch (`InsufficientPartials` or `UnphysicalInharmonicity`). `partials_used` is `0`.
+  * `Unstable`: there is sound but no usable pitch (`InsufficientPartials`, `UnphysicalInharmonicity` or `PoorFit`). `partials_used` is `0`.
 * **Quiet and unstable frames are return values, not exceptions.** Decaying strings and silent rooms produce them constantly. Any other error (wrong frame length, non-finite samples, bad `root_hz`) throws the error's `Display` text, for example `invalid argument: root_hz must be finite and greater than 0.0`. That text is for people; JavaScript must not branch on it.
 * **The getters keep the last reading** until the next `Reading` replaces it. Check the outcome before using them.
 * The mapping from error to outcome is `FrameOutcome::from_error`. `web/test/boundary.test.mjs` drives the compiled wasm through these calls; run it with `make test-web`.

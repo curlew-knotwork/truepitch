@@ -39,7 +39,9 @@ These are real. The "caught by" column is the point: in each case a check found 
 | The agent reported `parse_pitch_token` as inconsistent. It was not. | Re-reading the code against the claim. The report was withdrawn. |
 | A Hann-window contradiction was blamed on the README. It was inside `SPEC.md` (section 2.5 versus 5.1). | Opening the spec lines. The code is periodic; the spec now says so. |
 | A scale evaluated just below an octave returned degree 12 of 12, not degree 0. | Writing the spec rule for degrees, then probing values around 880 Hz. It was a real bug. Two tests now fail on the old code. |
-| The agent expected white noise to give "no pitch". It gave a confident reading in 19 of 40 frames. | Running the Node test against the compiled wasm. This is still open as TP-11. |
+| The agent expected white noise to give "no pitch". It gave a confident reading in 19 of 40 frames. | Running the Node test against the compiled wasm. Fixed in TP-11 (see the next two rows). |
+| The first limit for the fit-quality check (0.004) was chosen from one synthetic set and approved. A second, larger run at both sample rates showed it refusing clean 41 Hz notes. | Re-running the golden comparison and slicing it by the app's own settings, which the first set had not covered. The limit became 0.008 and the maintainer approved the change. |
+| Two synthetic signal sets disagreed: a noiseless 41 Hz note scored 0.0016 in one and 0.0042 in the other. The cause is unknown. | Not resolved. It is why the limit has a margin, and it is listed under the check's open questions in `SPEC.md` section 4.2. |
 | Test data was wrong twice: a pentatonic scale with no period line, and an expected scale degree of 5 where the answer is 8. | Running the tests. The code was right and the expectations were fixed. |
 | Clippy rejected the expansion of `#[wasm_bindgen]` on an enum (`float_cmp`). | Running clippy on the wasm32 target, not just the host. |
 | A journal paper was credited to "N. H. Fletcher". The author is Harvey Fletcher. | Checking the DOI against Crossref. |
@@ -108,7 +110,7 @@ On this repository that run fails `a_pitch_just_flat_of_the_octave_is_degree_zer
 
 ## What the evidence does not show
 
-- It does not show the code is free of bugs. The browser app has been tried by hand on one machine and microphone only (see `TESTING.md`), and TP-11 is an open defect.
+- It does not show the code is free of bugs. The browser app has been tried by hand on one machine and microphone only (see `TESTING.md`), and the fit-quality check (TP-11) was tuned on synthetic noise only.
 - It does not compare against work done without an LLM. There is no baseline here for speed or defect rate.
 - It covers one agent, one maintainer and one small project.
 - The accuracy figures come from synthetic strings. Real instruments and rooms are mostly unmeasured.

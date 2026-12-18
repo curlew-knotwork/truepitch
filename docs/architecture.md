@@ -23,7 +23,7 @@ The browser delivers audio in small blocks. The worklet keeps a ring buffer and,
 3. **Rough pitch** (`dsp/seed.rs`). `estimate_f0_seed_hps` scores every candidate fundamental in `[min_freq_hz, max_freq_hz]` by the weighted log-magnitude at its multiples, and refines the best bin by parabolic interpolation.
 4. **Alias guard** (also `seed.rs`). `disambiguate_f0_seed` asks whether the seed is really an octave or a fifth above the true pitch. It calls `gather_seed_evidence` on the candidates `seed/2`, `/1.5`, `/3` and `/4`, and switches only when all the conditions in [SPEC.md](../SPEC.md) section 2.5 hold. The thresholds are named constants at the top of `dsp.rs`.
 5. **Find the partials** (`dsp/partials.rs`). For each harmonic `n` up to `max_partials`, `Spectrum::find_peak_near` (in `dsp/spectrum.rs`) looks within about 3% of `n × seed` for a spectral peak above a threshold and refines its frequency.
-6. **Fit the stiffness curve** (`dsp/fit.rs`). `estimate_inharmonicity` fits `(f_n / n)² = f0² + f0²·B·n²` by weighted least squares, with weights of amplitude squared. The intercept gives `f0`, and the slope over the intercept gives `B`.
+6. **Fit the stiffness curve** (`dsp/fit.rs`). `estimate_inharmonicity` fits `(f_n / n)² = f0² + f0²·B·n²` by weighted least squares, with weights of amplitude squared. The intercept gives `f0`, and the slope over the intercept gives `B`. It then measures how far the partials miss the line and refuses the frame as `PoorFit` above `MAX_FIT_RESIDUAL` (0.008), because a line can be drawn through any three peaks, noise included.
 7. **Match to the scale.** `evaluate_tuner` calls `ScalaScale::evaluate`, which folds the pitch into one period, picks the nearest degree and reports the offset in cents.
 
 `DspAnalyzer::analyze_and_tune` runs steps 1 to 7 in one call, and `analyze_frame` runs 1 to 6. At the wasm boundary, `WasmPitchSession::process_frame` wraps that and returns a `FrameOutcome`: `Reading`, `Quiet` or `Unstable`. See [SPEC.md](../SPEC.md) sections 5 and 6 for exact rules.
@@ -61,6 +61,7 @@ The worklet and the main thread talk by messages. In: `init`, `configure`, `setR
 | **The scale's last ratio is the period, and it is degree 0 of the next period.** | So `degree < num_notes` always. A pitch just flat of an octave is degree 0 with a negative offset, not degree 12. | This was a real bug until commit `130bded`, which is why two tests pin it. |
 | **"Quiet" and "unstable" frames are return values, not errors.** | They happen constantly. JavaScript used to decide by matching the start of an error message, so renaming a variant would have silently turned every decaying note into a reported error. | `FrameOutcome` is a small public type. A new error variant is a real fault unless `FrameOutcome::from_error` says otherwise. |
 | **Plain JavaScript, no framework, no bundler.** | The app can be served as static files and works offline. | Small hand-written helpers. The wasm glue needs `TextDecoder`, which `AudioWorkletGlobalScope` lacks, so `worklet-polyfills.js` supplies it. |
+| **A fit-quality limit of 0.008 (`MAX_FIT_RESIDUAL`).** | Without it, about half of noise-only frames read as a note. 0.004 was tried first and refused clean low notes, so it is 0.008. | 0.64% of noise frames still read, and about 5% of wrong string readings survive. The numbers and how to re-measure are in `SPEC.md` section 4.2. |
 | **Pin `wasm-bindgen-cli` to the version in `Cargo.lock`.** | The CLI and the library must match exactly, or loading the module fails. | A manual step in the README. |
 
 ## Invariants to keep
@@ -91,7 +92,7 @@ Break one of these and something that worked will fail, usually silently.
 
 These are in [BACKLOG.md](../BACKLOG.md). They are listed here so you do not mistake them for design.
 
-- **Poor fits are accepted** (TP-11). About half of white-noise frames gave a confident reading near 44 Hz from three partials. Nothing yet checks how well the line fits.
+- **The fit-quality check is tuned on synthetic noise** (TP-11 is done, but its limit is `MAX_FIT_RESIDUAL` in `dsp/fit.rs`, set from synthetic white, pink and brown noise). About 0.6% of noise frames still read. Real rooms are unmeasured; re-measure as described in `SPEC.md` section 4.2 if real recordings disagree.
 - **Two copies of the worklet** (TP-14). `web/` and `web-harness/` have drifted apart.
 - **Accuracy is measured only on synthetic strings** (TP-12). The original 0.15-cent target was not reached, and the cause is unknown.
 - **Little hand testing of the browser app** (TP-10). One machine and microphone have been tried: Firefox and Chrome on Ubuntu with a USB headset, a guitar and a bass (see `TESTING.md`). There is also no hosted version, phone install or phone test (TP-16 to TP-18).

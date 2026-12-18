@@ -85,7 +85,7 @@ After the first load, a service worker keeps the app's files so it can start wit
 
 **Accuracy**
 - On clean synthetic strings from 82 to 440 Hz, the worst error was about 1.2 cents at 44.1 kHz and 1.75 cents at 48 kHz, with the app's frame size. Smaller frames are worse. The initial design target of 0.15 cents (wild guess / stab in the dark) was not reached -- the reason is not studied or known yet. It feels better just to state what it has been able to achieve so far, and then iterate in future if needed. [`SPEC.md`](SPEC.md) section 4.1 has the table.
-- Pure tones and heavy noise are not measured.
+- Pure tones are not measured. Noise is measured only with synthetic noise (see below).
 
 **What it cannot do**
 - **One note at a time.** Chords and several strings ringing together will confuse it.
@@ -93,7 +93,7 @@ After the first load, a service worker keeps the app's files so it can start wit
 - **A quiet low string is harder.** In the hand test, the low E of an unplugged electric bass (about 41 Hz) worked but was finicky. The cause has not been investigated.
 - **Slow to respond.** Each reading uses about 0.34 seconds of sound. A pluck that dies away quickly may never produce one.
 - **Limited range.** Fundamentals below 28 Hz or above 1500 Hz are not found, which leaves out the top of a piano and a bass tuned lower than low B. A note just under the limit is not rejected: it is read an octave high, with no warning.
-- **It can be fooled by noise.** The fit looks for a stiffness curve through whatever peaks it finds, and nothing yet checks how good the fit is. In one test, about half of the frames of pure white noise produced a confident reading of about 44 Hz. In a noisy room, trust the **Partials** count and the **Quiet** badge, and raise the noise floor. This is tracked as TP-11 in [`BACKLOG.md`](BACKLOG.md).
+- **Noise can still fool it, much less than it did.** The app checks that the overtones it found lie on one string's stiffness curve, and shows **Searching** when they do not. On synthetic white, pink and brown noise, about 0.6% of frames still produced a reading, down from about half before the check. Speech, clatter and real rooms were not measured. In a noisy room, trust the **Partials** count and the **Quiet** badge, and raise the noise floor. Details are in [`SPEC.md`](SPEC.md) section 4.2.
 - **Fixed internal settings.** The app always uses 16384-sample frames, 8 overtones and a 28 to 1500 Hz search range.
 
 **Octave and fifth mistakes**

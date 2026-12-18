@@ -7,9 +7,9 @@ Rules for all tickets:
 
 ---
 
-## Done (TP-01 to TP-09, and TP-13)
+## Done (TP-01 to TP-09, TP-11 and TP-13)
 
-TP-01 to TP-09 shipped as `v0.1.0` (pre-release). TP-13 came after it. The tickets as first written named some items that were later renamed or never built; the lines below use the real names.
+TP-01 to TP-09 shipped as `v0.1.0` (pre-release). TP-11 and TP-13 came after it. The tickets as first written named some items that were later renamed or never built; the lines below use the real names.
 
 | Ticket | What it delivered | Notes |
 |---|---|---|
@@ -22,6 +22,7 @@ TP-01 to TP-09 shipped as `v0.1.0` (pre-release). TP-13 came after it. The ticke
 | TP-07 | `truepitch-wasm`: `TruePitchSession` (plain Rust) and `WasmPitchSession` | `process_frame` returns a `FrameOutcome` (`SPEC.md` section 6). |
 | TP-08 | `web/` PWA: manifest, service worker, `AudioWorklet` bridge | Manual offline check still open; see TP-10. |
 | TP-09 | Alias guard for weak fundamentals, `partials_used` and `rms_db` readouts, 16384-sample frames, `v0.1.0` | The guard has no frequency limit, so it also rescues notes above 100 Hz. |
+| TP-11 | `TruePitchError::PoorFit` and a fit-quality check in `dsp/fit.rs` (`MAX_FIT_RESIDUAL = 0.008`); mapped to `Unstable` at the wasm boundary | Noise-only frames that read fell from 54% to 0.64% on synthetic noise. The limit was measured twice; the first value, 0.004, refused clean low notes. Measurements and how to re-measure: `SPEC.md` section 4.2. Not tested on real rooms. |
 | TP-13 | `dsp.rs` split by job into `dsp/` (see `docs/architecture.md`): the analyzer, `Spectrum`, the seed and alias guard, the partial collection, the fit, the scale match, the types and the conversions | Behaviour unchanged: output byte-identical on about 13,000 synthetic frames before and after, and the hand test (guitar and bass, Firefox and Chrome) still worked afterwards (see `TESTING.md`). `extract_partials` went from 145 lines to about 25 and `estimate_f0_seed_hps` from 103 to 41. |
 
 ---
@@ -35,15 +36,12 @@ TP-01 to TP-09 shipped as `v0.1.0` (pre-release). TP-13 came after it. The ticke
 - **Still open (not recorded as done):** the webcam mic, offline start-up with the server stopped (steps in `TESTING.md`), a custom `.scl` file, changing the root, and the cache bump check.
 - **Done when:** Each setup is one row in the field-test log in `TESTING.md`, and `README.md` summarises it under "Known limitations".
 
-## TP-11: Reject poor fits
-- **Why:** A fit through almost any three peaks looks valid. 19 of 40 frames of white noise gave a `Reading` (about 44 Hz, 3 partials), so a noisy room can show a confident wrong note.
-- **Scope:** Add a fit-quality check, for example the weighted residual of the regression, or a minimum count of partials near their predicted positions. Return `UnphysicalInharmonicity` or `InsufficientPartials` when it fails. Choosing the threshold is a design decision: ask first.
-- **Tests:** Fixed-seed white noise gives `Unstable` for every frame; the accuracy table in `SPEC.md` section 4.1 does not get worse.
-
 ## TP-12: Accuracy target and real recordings
 - **Why:** `SPEC.md` section 4.1 records about 1.2 to 1.8 cents worst case on clean synthetic strings at 16384 samples. Pure tones, real recordings and noise are not measured. The 0.15-cent target from the old TP-05 text was not reached, and the cause is not known (candidates: parabolic interpolation on linear instead of log magnitude, window bias).
 - **Scope:** Measure pure tones and a few real recordings (`TESTING.md`). Find the cause of the bias. Then either improve it or write down the realistic target.
 - **Also:** A synthetic 55 Hz string at 48 kHz with `B` of 0 or 1e-5 fails with `UnphysicalInharmonicity` (fitted `B` about -1.5e-4) and with `B` of 2e-4 reads about 3 cents off. Find out why.
+- **Also:** At $B = 0.01$ (short piano bass strings) the fit-quality check refuses most readings, and the old code was already wrong on most of them by more than 20 cents. Partial 8 sits about 28% above $8 f_0$, which is probably outside the 3% search window. This is untested; find out, and decide whether such strings are in scope (`SPEC.md` section 4.2).
+- **Also:** Two synthetic signal sets disagreed on how well a noiseless 41.2 Hz note fits the stiffness line (0.0016 against 0.0042). Find out why, since it bears on how tight the fit-quality limit can be.
 - **Tests:** An accuracy test for pure tones, with a tolerance derived from bin spacing.
 
 ## TP-14: One copy of the worklet and polyfills
@@ -56,7 +54,7 @@ TP-01 to TP-09 shipped as `v0.1.0` (pre-release). TP-13 came after it. The ticke
 
 ## Phones and tablets
 
-The goal: anyone can open a link in Chrome on Android or Safari on iPhone and iPad, allow the microphone, and use the app, with no adb or other developer tools. The microphone only works on `localhost` or HTTPS, so this needs a hosted HTTPS copy (TP-17). Order: TP-16, TP-17, TP-10, TP-18. Do TP-11 before announcing it publicly: a confident wrong note from room noise will look worse on a phone.
+The goal: anyone can open a link in Chrome on Android or Safari on iPhone and iPad, allow the microphone, and use the app, with no adb or other developer tools. The microphone only works on `localhost` or HTTPS, so this needs a hosted HTTPS copy (TP-17). Order: TP-16, TP-17, TP-10, TP-18. TP-11 (rejecting poor fits) is done, but only on synthetic noise, so test a real room when you test a phone.
 
 ## TP-16: Make the PWA installable and usable on a phone
 - **Why:** Chrome's install criteria (web.dev, "What does it take to be installable?") include 192px and 512px icons. `web/manifest.json` lists only `icon.svg`. `web/index.html` has no `apple-touch-icon`, which iOS Safari uses for the home-screen icon (from memory; not checked against Apple's documentation). `web/styles.css` has one `@media` rule, for dark mode, and the layout has not been seen on a phone. The service worker serves cached files first, so a forgotten `CACHE_NAME` bump leaves users on an old version.
