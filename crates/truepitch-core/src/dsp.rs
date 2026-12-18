@@ -5,6 +5,12 @@ use rustfft::{num_complex::Complex, Fft, FftPlanner};
 
 use crate::{AnalyzerConfig, ScalaScale, ScaleMatch, TruePitchError};
 
+mod numeric;
+mod types;
+
+use numeric::{rounded_nonneg_to_usize, usize_to_f64};
+pub use types::{FrameAnalysis, InharmonicityEstimate, PartialPeak, TunerReading};
+
 const HPS_MAX_HARMONICS: usize = 6;
 /// Added to every magnitude before `ln`, so an empty bin scores a large
 /// negative number instead of `-inf`.
@@ -40,56 +46,6 @@ const ALIAS_MAX_PEAK_DEFICIT: usize = 1;
 const ALIAS_MIN_AMPLITUDE_SHARE: f64 = 0.15;
 /// The refined `f0` comes from the strongest peak among harmonics 1 to this.
 const ALIAS_REFINE_MAX_HARMONIC: usize = 3;
-
-/// Extracted spectral partial peak on a single frame.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PartialPeak {
-    /// 1-based partial/harmonic index (`1..=config.max_partials`).
-    pub harmonic_number: usize,
-    /// Parabolically interpolated peak frequency in Hz.
-    pub frequency_hz: f64,
-    /// Window-compensated linear spectral magnitude at the peak bin.
-    pub amplitude: f64,
-}
-
-/// Summary metrics and partial count returned for a processed frame.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FrameAnalysis {
-    /// Root-mean-square frame level in dBFS.
-    pub rms_db: f64,
-    /// Initial fundamental frequency seed from log-magnitude HPS in Hz.
-    pub f0_seed_hz: f64,
-    /// Number of valid peaks written to the caller's `partials_out` slice.
-    pub partial_count: usize,
-}
-
-/// Refined fundamental frequency and string inharmonicity coefficient `B`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct InharmonicityEstimate {
-    /// Refined fundamental frequency `f0` in Hz.
-    pub f0_hz: f64,
-    /// Dimensionless string stiffness inharmonicity coefficient `B` (`>= 0.0`).
-    pub inharmonicity_b: f64,
-    /// Number of valid positive-amplitude partials included in the regression.
-    pub partials_used: usize,
-}
-
-/// Unified refined pitch, string inharmonicity, and scale evaluation result.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TunerReading {
-    /// Refined fundamental frequency `f0` in Hz.
-    pub f0_hz: f64,
-    /// Estimated string stiffness coefficient `B` (`>= 0.0`).
-    pub inharmonicity_b: f64,
-    /// Number of partials included in the inharmonicity regression.
-    pub partials_used: usize,
-    /// Matched scale degree index (`0` denotes root / period wrap).
-    pub degree: usize,
-    /// Target pitch frequency in Hz for the matched scale degree.
-    pub target_hz: f64,
-    /// Signed pitch deviation in cents relative to `target_hz`.
-    pub cents_offset: f64,
-}
 
 /// Zero-allocation (per-frame) DSP analyzer for partial extraction.
 pub struct DspAnalyzer {
@@ -866,30 +822,6 @@ fn parabolic_delta(spectrum: &[f64], peak_idx: usize) -> f64 {
     }
 
     delta.clamp(-0.5, 0.5)
-}
-
-fn usize_to_f64(value: usize) -> Result<f64, TruePitchError> {
-    let as_u32 = u32::try_from(value)
-        .map_err(|_| TruePitchError::InvalidConfig("usize exceeds u32 range"))?;
-    Ok(f64::from(as_u32))
-}
-
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn rounded_nonneg_to_usize(value: f64) -> Result<usize, TruePitchError> {
-    if !value.is_finite() || value < 0.0 {
-        return Err(TruePitchError::InvalidConfig(
-            "expected finite non-negative float for index conversion",
-        ));
-    }
-    let rounded = value.round();
-    if !rounded.is_finite() || rounded < 0.0 || rounded > f64::from(u32::MAX) {
-        return Err(TruePitchError::InvalidConfig(
-            "rounded float out of u32 range",
-        ));
-    }
-    let as_u32_rounded = rounded as u32;
-    usize::try_from(as_u32_rounded)
-        .map_err(|_| TruePitchError::InvalidConfig("u32 does not fit in usize"))
 }
 
 #[cfg(test)]
