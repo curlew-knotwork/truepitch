@@ -43,7 +43,7 @@ Open the address in Chrome on Android or Safari on iPhone or iPad and press **St
 
 ## Verified on the live site
 
-The live address is <https://tiuin.github.io/truepitch/>. The account was renamed from `curlew-knotwork` to `tiuin` after the first deploy, and GitHub Pages did not redirect: the old address `curlew-knotwork.github.io/truepitch/` now returns 404, so any phone bookmark or installed copy made from it needs replacing. The checks below were made at the old address, on the first successful deploy (commit `fb6f08b`); the same build is served at the new one, and the checks were repeated there (see the end of this section). A scripted headless Chrome 159 run checked:
+The live address is <https://tiuin.github.io/truepitch/>. The account was renamed from `curlew-knotwork` to `tiuin` after the first deploy, and GitHub Pages did not redirect: the old address `curlew-knotwork.github.io/truepitch/` now returns 404, so any phone bookmark or installed copy made from it needs replacing. The checks below were made at the old address, on the first successful deploy (commit `cf9fa6c`); the same build is served at the new one, and the checks were repeated there (see the end of this section). A scripted headless Chrome 159 run checked:
 
 - Every file the app needs returns 200 over HTTPS with the right type, including `pkg/truepitch_wasm_bg.wasm` as `application/wasm`. The developer-only `test/boundary.test.mjs` returns 404, as intended.
 - The published service worker's cache is named `truepitch-fb6f08b`, the commit it was built from. It registered, activated and cached the app.
@@ -53,7 +53,7 @@ The live address is <https://tiuin.github.io/truepitch/>. The account was rename
 
 This is a headless browser with a fake microphone and a synthetic signal. It is not a real microphone, a real instrument, a phone or Safari.
 
-After the rename, the same script was run against `https://tiuin.github.io/truepitch/` (same build, `fb6f08b`) and gave the same readings: Tracking, A2, +0.5 cents, f0 110.03 Hz, `B` 3.82e-4, 8 partials; the reload with the network off worked; no console errors. The files returned the same types, the wasm as `application/wasm`.
+After the rename, the same script was run against `https://tiuin.github.io/truepitch/` (same build, `cf9fa6c`) and gave the same readings: Tracking, A2, +0.5 cents, f0 110.03 Hz, `B` 3.82e-4, 8 partials; the reload with the network off worked; no console errors. The files returned the same types, the wasm as `application/wasm`.
 
 ## What is not tested
 

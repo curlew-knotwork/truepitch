@@ -4,7 +4,7 @@ An account of how LLM-assisted work was done here, written for developers decidi
 
 ## What this is, and what it is not
 
-- **What:** most of the commits after `v0.1.0` (a review, refactor, test and documentation pass, then the fit-quality check and the lower search limit) were done by an LLM coding agent working with the maintainer in an editor, with a person approving each direction and deciding every open question. One of them, `8350932` (a README accuracy edit), was made outside that session. The repository was set up for this from the start: `AGENTS.md`, `CLAUDE.md` and a ticketed `BACKLOG.md` exist because an LLM would be reading them.
+- **What:** most of the commits after `v0.1.0` (a review, refactor, test and documentation pass, then the fit-quality check and the lower search limit) were done by an LLM coding agent working with the maintainer in an editor, with a person approving each direction and deciding every open question. One of them, `72616e3` (a README accuracy edit), was made outside that session. The repository was set up for this from the start: `AGENTS.md`, `CLAUDE.md` and a ticketed `BACKLOG.md` exist because an LLM would be reading them.
 - **Not recorded:** git history does not mark which commits were assisted. There are no `Co-authored-by` trailers. Do not infer authorship from this page.
 - **Not a result:** this is one project, one agent and one maintainer. It shows habits that caught mistakes here. It does not show that the code is correct, or that the habits work everywhere.
 
@@ -17,7 +17,7 @@ None of it is clever. Each piece turns an LLM's confident prose into something a
 3. **A spec that describes the code.** [SPEC.md](../SPEC.md) was rewritten to match the code as built, with measured numbers. A reader, human or LLM, can then compare prose with behaviour.
 4. **Strict lints that make shortcuts fail to compile:** `unwrap`, `expect`, `panic`, indexing and `todo` are denied. An agent cannot hide an error path behind `.unwrap()`.
 5. **Tests that count things.** `zero_alloc.rs` installs a counting allocator, so "no allocation" is a number that must be 0.
-6. **Questions put to the human as decisions.** Before the refactor, three choices went to the maintainer: follow the spec or the code on HPS weighting, which accuracy figure to state, and whether to change public API. The answers shaped `SPEC.md` (commit `6bef055`) and the API changes (`0061352`, `9fb9e0d`).
+6. **Questions put to the human as decisions.** Before the refactor, three choices went to the maintainer: follow the spec or the code on HPS weighting, which accuracy figure to state, and whether to change public API. The answers shaped `SPEC.md` (commit `35b97b9`) and the API changes (`4b47e46`, `07c518e`).
 
 ## The loop that worked
 
