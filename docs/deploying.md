@@ -41,8 +41,20 @@ To see it under the same `/truepitch/` prefix Pages uses, serve a folder that co
 
 Open the address in Chrome on Android or Safari on iPhone or iPad and press **Start Tuner**. To install it, use Chrome's menu, then **Install app** on Android, or Safari's Share sheet, then **Add to Home Screen** on iOS. Both steps are untested. Chrome's install prompt also expects 192 and 512 pixel PNG icons, which the manifest does not have yet (TP-16), so on Android you may get **Add to Home screen** instead of **Install app**.
 
+## Verified on the live site
+
+The live address is <https://curlew-knotwork.github.io/truepitch/>. On the first successful deploy (commit `fb6f08b`), a scripted headless Chrome 159 run checked:
+
+- Every file the app needs returns 200 over HTTPS with the right type, including `pkg/truepitch_wasm_bg.wasm` as `application/wasm`. The developer-only `test/boundary.test.mjs` returns 404, as intended.
+- The published service worker's cache is named `truepitch-fb6f08b`, the commit it was built from. It registered, activated and cached the app.
+- With a fake microphone playing a synthetic 110 Hz string (`B` = 4e-4, 8 partials), pressing **Start Tuner** produced: status **Tracking**, note **A2**, +0.5 cents, f0 110.03 Hz, `B` 3.82e-4, 8 partials, 48000 Hz. The worklet, the wasm and the analysis all ran from the live site.
+- With the network switched off in the browser (DevTools emulation) the page reloaded and tuned again, with the **Offline** badge showing. A page without a working service worker cannot load with the network off. Unlike `localhost`, where the worker asks the network first, `github.io` takes the cache-first path, so this does exercise the cache.
+- No console errors or warnings.
+
+This is a headless browser with a fake microphone and a synthetic signal. It is not a real microphone, a real instrument, a phone or Safari.
+
 ## What is not tested
 
-- **The deploy step has not succeeded yet.** The first run, on the push that added the workflow, passed every build step on GitHub's runner (the `wasm-bindgen` install, `cargo test`, `make test-web`, the site build and the upload) and then failed at `actions/deploy-pages` with a 404, because Pages was not enabled. That is the one-time setup above. Once it is enabled, re-run the workflow.
+- **History.** The first run (the push that added the workflow) passed every build step but failed at `actions/deploy-pages` with a 404, because Pages was not yet enabled. After Pages was enabled the next run deployed.
 - The runner needed nothing beyond what `ubuntu-latest` already has (`rustup`, Node, `make`, `curl`); the install step worked first time.
-- Nothing has been tried on Android or iOS. See TP-18 for what to record.
+- Nothing has been tried on Android or iOS, and the live copy has not been hand-tested with a real instrument on any device. See TP-18 for what to record. Offline was emulated by the browser; switching a real device to airplane mode is still worth doing.

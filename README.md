@@ -16,7 +16,9 @@ Tools exist that measure inharmonicity (mostly for pianos) and tools that design
 
 ## Try it
 
-There is no hosted copy of the app running yet, and no prebuilt download, so you build it yourself. (A GitHub Pages workflow is in the repository; see [`docs/deploying.md`](docs/deploying.md). It does nothing until the repository owner turns Pages on.) You need a Unix shell (developed on Linux), `make`, `python3`, and:
+**The quickest way:** open <https://curlew-knotwork.github.io/truepitch/> in a browser and press **Start Tuner**. It is a copy of the app built from `main` by GitHub Actions (see [`docs/deploying.md`](docs/deploying.md)), served over HTTPS, which the microphone needs. It is a pre-release and has not been tried on a phone or tablet yet. On a real machine, the hand tests in [`TESTING.md`](TESTING.md) used the local build below, not this copy.
+
+**To build it yourself,** there is no prebuilt download. You need a Unix shell (developed on Linux), `make`, `python3`, and:
 
 1. **Rust**, from [rustup.rs](https://rustup.rs). It is developed on Rust 1.100; no older version has been tried. Add the WebAssembly target:
    ```bash
@@ -104,7 +106,7 @@ After the first load, a service worker keeps the app's files so it can start wit
 - Ratios must ascend, and the last one is the scale's period.
 
 **Distribution**
-- No hosted copy is live yet (the Pages workflow exists and builds, but Pages is not enabled, so nothing is deployed), no installer and no crates.io release. Build from source.
+- The hosted copy is a pre-release, built from `main` on every change to the app; it has not been tried on a phone or tablet. There is no installer and no crates.io release. You can also build from source.
 
 ## How it works
 
