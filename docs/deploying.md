@@ -43,6 +43,6 @@ Open the address in Chrome on Android or Safari on iPhone or iPad and press **St
 
 ## What is not tested
 
-- The workflow itself has not run on GitHub yet. Its pieces were checked separately: the build script locally, the YAML parses, and the `wasm-bindgen` download was fetched and confirmed to be version 0.2.130 with the layout the workflow expects.
-- The runner is assumed to have `rustup`, Node, `make` and `curl`, from GitHub's documentation for `ubuntu-latest`.
+- **The deploy step has not succeeded yet.** The first run, on the push that added the workflow, passed every build step on GitHub's runner (the `wasm-bindgen` install, `cargo test`, `make test-web`, the site build and the upload) and then failed at `actions/deploy-pages` with a 404, because Pages was not enabled. That is the one-time setup above. Once it is enabled, re-run the workflow.
+- The runner needed nothing beyond what `ubuntu-latest` already has (`rustup`, Node, `make`, `curl`); the install step worked first time.
 - Nothing has been tried on Android or iOS. See TP-18 for what to record.

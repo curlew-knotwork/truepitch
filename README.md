@@ -104,7 +104,7 @@ After the first load, a service worker keeps the app's files so it can start wit
 - Ratios must ascend, and the last one is the scale's period.
 
 **Distribution**
-- No hosted copy is live yet (the Pages workflow exists but has not been enabled or run), no installer and no crates.io release. Build from source.
+- No hosted copy is live yet (the Pages workflow exists and builds, but Pages is not enabled, so nothing is deployed), no installer and no crates.io release. Build from source.
 
 ## How it works
 
